@@ -2,9 +2,9 @@
 
 一个以分析报告为中心的轻量级 AI 数据分析助手。目标是通过自然语言查询 MySQL，以图表、指标与文字报告呈现有依据的业务洞察。
 
-**当前版本：0.1.0，第一阶段「项目初始化与 UI」。尚未接入 Qwen / LangGraph，尚未实现 Text-to-SQL、安全 SQL 执行及真实 AI 报告保存。不能标记为 V1.0 完成。**
+**当前源码版本：0.2.0，第二阶段核心后端已实现并通过离线验证。Qwen Text-to-SQL、SQLGlot、安全只读执行器及持久化幂等已实现。真实 MySQL/Qwen 验收仍为 NOT_VERIFIED，不能标记为 V1.0 完成。**
 
-首页、工作台与报告画廊中的预览明确标为「界面示例」，只用于展示布局，不是模型输出或数据库查询结果。关闭「显示界面示例」后读取真实历史 API；请求分析会收到明确的 HTTP 501，不会偷偷返回示例结果。
+首页、工作台与报告画廊中的预览明确标为「界面示例」，只用于展示布局，不是模型输出或数据库查询结果。关闭「显示界面示例」后读取历史 API；仅用户主动提交才会生成 request_id 并 POST。刷新页面只查询原请求，不自动重发模型请求，不用固定示例冒充查询结果。
 
 ## 页面预览
 
@@ -18,13 +18,14 @@
 
 ## 技术栈与当前功能
 
-- 后端：Python 3.11+、FastAPI、Pydantic Settings、SQLAlchemy 2、PyMySQL、Alembic。
+- 后端：Python 3.11+、FastAPI、Pydantic Settings、SQLAlchemy 2、PyMySQL、Alembic、HTTPX、SQLGlot 28.10.1。
 - 前端：Vue 3、TypeScript、Vite、Element Plus、Pinia、Vue Router、Axios、Apache ECharts。
 - 数据库：MySQL 8.0；`analyst_app` 保存应用记录，`analyst_demo` 承载演示业务数据。
 - UI：顶部导航、开放画布、浅色蓝紫主题、卡片报告；支持手机宽度。
 - 已实现：四个页面、问题输入与快捷填充、示例图表与动态数量指标、数据表格、SQL 只读抽屉与复制、报告标题搜索、数据库状态检测、授权表结构读取、历史快照读取。
 - 工程基础：统一 API 错误、参数验证、OpenAPI、独立数据库账户初始化、Alembic 初始迁移、90 天相对日期演示数据、自动化测试、可选 Compose 配置。
-- 后续阶段：Qwen、SQLGlot、Pandas、LangGraph 单 Agent、真实阶段反馈、分析保存与完整真实问数验收。第一阶段没有安装或实现这些尚未使用的模块。
+- 第二阶段：结构化 Text-to-SQL、AST 表/字段白名单、实际权限核验、只读事务/超时/行数限制、请求幂等及历史快照保存。见 [阶段报告](docs/stage-2-report.md)。
+- 第三阶段待开发：Pandas 分析、LangGraph 单 Agent、阶段反馈、多结果图表及复合问题。尚未进入。
 
 ## 架构
 
@@ -38,7 +39,9 @@ flowchart LR
   ADMIN --> DEMO
 ```
 
-第一阶段 `/api/analyze` 在参数校验后直接返回 `ANALYSIS_NOT_AVAILABLE`，没有模型请求、SQL 执行或写入副作用。历史详情读取已有快照，不重新执行报告中的 SQL。
+第二阶段 /api/analyze 需要 UUID request_id 和 question。数据库主键控制唯一执行权，完成或失败均缓存结果，处理中返回202；过期遗留请求标记 interrupted，不自动重试。历史详情读取保存快照，不重跑 SQL。配置或迁移缺失时安全拒绝。
+
+0002仅新增 analysis_requests，不改旧表；本轮未应用真实迁移。实际执行前须独立确认目标、备份和迁移授权，见 [迁移说明](docs/stage-2-migration.md)。
 
 ## 项目结构
 
@@ -51,6 +54,10 @@ backend/
     models/records.py         # 会话与分析记录模型
     schemas/api.py            # 前后端响应契约
     services/database.py      # 真实连接检测、授权结构读取
+    services/qwen.py          # 单次结构化 Text-to-SQL
+    services/sql_safety.py    # SQLGlot MySQL AST 白名单
+    services/query.py         # 权限核验与受控只读查询
+    services/analysis.py      # 持久化幂等与历史保存
     main.py                   # FastAPI 与统一异常处理
   alembic/                    # 应用库初始迁移
   tests/                      # API、数据一致性、写入边界测试
@@ -116,7 +123,7 @@ npm run dev
 | `DEMO_SEED_USER` / `DEMO_SEED_PASSWORD` | `analyst_seed`，仅填充脚本使用，演示库 SELECT / INSERT |
 | `MYSQL_ADMIN_USER` / `MYSQL_ADMIN_PASSWORD` | 仅手动初始化脚本使用；API 不使用管理员连接 |
 | `CORS_ORIGINS` | JSON 数组，默认两个本机 Vite 地址 |
-| `QWEN_MODEL` / `QWEN_API_KEY` / `QWEN_BASE_URL` | 后续阶段预留，第一阶段不读取密钥发起请求 |
+| `QWEN_MODEL` / `QWEN_API_KEY` / `QWEN_BASE_URL` | 第二阶段配置，仅后端使用；本轮真实请求0次 |
 
 `backend/requirements-dev.lock.txt` 记录本次验证环境的精确依赖版本；`requirements.txt` 是运行依赖范围，`requirements-dev.txt` 是开发依赖入口。前端通过 `package-lock.json` 固定依赖。
 
@@ -160,12 +167,13 @@ docker compose --env-file backend/.env up -d --build backend frontend
 
 ## API
 
-| 方法与地址 | 第一阶段行为 |
+| 方法与地址 | 当前源码行为 |
 | --- | --- |
-| `GET /api/health` | 与数据库独立的健康响应，包含 `stage: 1`、`ai_enabled: false` |
+| `GET /api/health` | 不连接数据库，stage: 2；ai_enabled只反映配置齐备，不代表在线验收 |
 | `GET /api/database/status` | 真实状态，未配置/不可用/已连接；不返回凭证 |
 | `GET /api/database/schema` | 读取五张授权表结构；未配置返回 503 |
-| `POST /api/analyze` | 校验 `question`、可选 UUID `session_id`，然后返回 501 |
+| `POST /api/analyze` | 必填UUID request_id、question，可选session_id；执行单次安全查询或返回持久化缓存 |
+| `GET /api/analysis-requests/{request_id}` | 查询原请求或处理中状态；超期标记中断，不启动工作 |
 | `GET /api/history?search=&limit=30` | 按会话标题搜索，时间倒序，最多 100 条 |
 | `GET /api/history/{uuid}` | 返回已保存报告快照，不执行其 SQL |
 
@@ -188,8 +196,10 @@ npm run test:e2e
 
 浏览器测试使用机器上已安装的 Microsoft Edge，自动启动并清理本项目临时服务，要求端口 8000 / 5173 空闲，且项目未配置数据库凭证。`screenshots.spec.ts` 会更新文档截图。若本机没有 Edge，可将 Playwright 的 `channel` 改为自己安装的 Chromium 通道，并准备对应浏览器。
 
-单元/API 测试使用离线测试替身及 SQLite 历史快照验证；浏览器连接真实本地 FastAPI，但未连接真实 MySQL 或 Qwen。完整测试结果和剩余验证项见 [第一阶段报告](docs/stage-1-report.md)。
+单元/API 测试使用离线测试替身及 SQLite 历史快照验证；浏览器连接真实本地 FastAPI，但未连接真实 MySQL 或 Qwen。历史基础检查见 [第一阶段报告](docs/stage-1-report.md)；新增和受影响的检查、契约及真实验收边界见 [第二阶段报告](docs/stage-2-report.md)。
+
+第二阶段独立浏览器Mock：在frontend执行 npx playwright test -c playwright.stage2.config.ts，临时使用5174，所有根/api请求拦截为合成数据，不启动后端；测试端口须空闲。
 
 ## GitHub 展示
 
-上传源码、迁移、脚本、依赖锁文件和截图；排除 `.env`、`.venv`、`node_modules`、构建输出与缓存。建议仓库简介明确注明「Phase 1 UI & foundation」，不要将示例截图描述为真实模型验收结果。本次没有初始化远程仓库、push 或部署任何服务。
+上传源码、迁移、脚本、依赖锁文件和截图；排除 `.env`、`.venv`、`node_modules`、构建输出与缓存。建议仓库简介明确注明「Phase 2 core backend / offline verified」，不要将示例截图描述为真实模型验收结果。本次没有初始化远程仓库、push 或部署任何服务。

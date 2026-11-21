@@ -8,10 +8,12 @@ import { exampleHistory, suggestions } from '../data/examples'
 import type { HistoryItem } from '../types'
 import QuestionInput from '../components/QuestionInput.vue'
 import ReportCard from '../components/ReportCard.vue'
+import { startAnalysis } from '../services/analysis'
 const workspace = useWorkspace()
 const router = useRouter()
 const records = ref<HistoryItem[]>([])
 const historyError = ref('')
+const submitting = ref(false)
 const icons = [TrendingUp, Trophy, ChartPie, ShoppingBag]
 const shown = computed(() => workspace.preview ? exampleHistory : records.value)
 const connected = computed(() => workspace.database?.status === 'connected')
@@ -23,7 +25,12 @@ async function loadHistory() {
 }
 watch(() => workspace.preview, loadHistory)
 onMounted(loadHistory)
-function submit() { void router.push({ path: '/analysis', query: { question: workspace.question.trim() } }) }
+function submit() {
+  if (submitting.value || !workspace.question.trim()) return
+  submitting.value = true
+  const id = startAnalysis(workspace.question.trim())
+  void router.push({ path: '/analysis', query: { request_id: id } })
+}
 </script>
 
 <template>
@@ -32,8 +39,8 @@ function submit() { void router.push({ path: '/analysis', query: { question: wor
       <div class="hero-eyebrow"><Sparkles :size="14" /> 从一个好问题，开始发现 <span>AI POWERED</span></div>
       <h1>AI 数据分析助手<span class="heading-spark">✦</span></h1>
       <p class="hero-description">使用自然语言分析你的业务数据，快速获取洞察、图表与可视化报告。</p>
-      <QuestionInput v-model="workspace.question" @submit="submit" />
-      <div class="input-footnote"><ShieldCheck :size="13" /> 为只读数据分析而设计 <span>·</span> 第一阶段：界面已就绪，AI 尚未接入</div>
+      <QuestionInput v-model="workspace.question" :loading="submitting" @submit="submit" />
+      <div class="input-footnote"><ShieldCheck :size="13" /> 为只读数据分析而设计 <span>·</span> 第二阶段：安全只读问数，需配置数据源与 Qwen</div>
       <div class="suggestion-label">灵感，从这里开始</div>
       <div class="suggestion-grid"><button v-for="(question, index) in suggestions" :key="question" class="suggestion" @click="workspace.question = question"><span :class="`suggestion-icon color-${index}`"><component :is="icons[index]" :size="18" /></span><span>{{ question }}</span><Plus :size="14" class="suggestion-plus" /></button></div>
     </section>

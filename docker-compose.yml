@@ -21,6 +21,12 @@ services:
       MYSQL_PORT: 3306
       APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in backend/.env}
       DEMO_DB_PASSWORD: ${DEMO_DB_PASSWORD:?Set DEMO_DB_PASSWORD in backend/.env}
+      QWEN_API_KEY: ${QWEN_API_KEY:-}
+      QWEN_MODEL: ${QWEN_MODEL:-qwen-plus}
+      QWEN_BASE_URL: ${QWEN_BASE_URL:-https://dashscope.aliyuncs.com/compatible-mode/v1}
+      QWEN_TIMEOUT_SECONDS: ${QWEN_TIMEOUT_SECONDS:-25}
+      QUERY_TIMEOUT_MS: ${QUERY_TIMEOUT_MS:-3000}
+      QUERY_MAX_ROWS: ${QUERY_MAX_ROWS:-200}
       CORS_ORIGINS: '["http://localhost:8080","http://127.0.0.1:8080"]'
     depends_on:
       mysql:

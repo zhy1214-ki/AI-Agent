@@ -1,7 +1,7 @@
 from datetime import timezone
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -13,13 +13,15 @@ from app.schemas.api import (
     AnalysisResponse, AnalyzeRequest, DatabaseStatus, HistoryItem, HistoryResponse, SchemaResponse,
 )
 from app.services.database import read_schema, read_status
+from app.services.analysis import AnalysisService
 
 router = APIRouter(prefix="/api")
 
 
 @router.get("/health", tags=["基础"])
 def health():
-    return {"status": "ok", "service": "AI Data Analyst", "version": "0.1.0", "stage": 1, "ai_enabled": False}
+    settings = get_settings()
+    return {"status": "ok", "service": "AI Data Analyst", "version": "0.2.0", "stage": 2, "ai_enabled": bool(settings.qwen_api_key.get_secret_value() and settings.configured("app") and settings.configured("demo"))}
 
 
 @router.get("/database/status", response_model=DatabaseStatus, tags=["数据源"])
@@ -33,8 +35,16 @@ def database_schema(settings: Settings = Depends(get_settings)):
 
 
 @router.post("/analyze", response_model=AnalysisResponse, tags=["分析"])
-def analyze(request: AnalyzeRequest):
-    raise AppError(501, "ANALYSIS_NOT_AVAILABLE", "第一阶段已完成界面与工程基础，Qwen 与安全问数将在后续阶段接入。当前不会执行 SQL 或保存分析报告。")
+def analyze(request: AnalyzeRequest, response: Response, settings: Settings = Depends(get_settings)):
+    result = AnalysisService(settings).run(request)
+    response.status_code = 202 if result.status == "processing" else 200
+    return result
+
+
+@router.get("/analysis-requests/{request_id}", response_model=AnalysisResponse, tags=["分析"])
+def analysis_request(request_id: UUID, settings: Settings = Depends(get_settings)):
+    # GET only reads/reconciles expired ownership; it never starts model/SQL work.
+    return AnalysisService(settings).read(str(request_id))
 
 
 @router.get("/history", response_model=HistoryResponse, tags=["历史"])
@@ -68,4 +78,6 @@ def history_detail(analysis_id: UUID, settings: Settings = Depends(get_settings)
             chart_config=record.chart_config, query_result=record.query_result,
             execution_time_ms=record.execution_time_ms, status=record.execution_status,
             created_at=record.created_at.replace(tzinfo=timezone.utc),
+            columns=record.query_result["columns"], rows=record.query_result["rows"],
+            row_count=record.query_result["row_count"], result_sets=[record.query_result],
         )

@@ -29,18 +29,15 @@ def test_health_and_openapi_without_database(client):
     assert {"/api/health", "/api/database/status", "/api/database/schema", "/api/analyze", "/api/history", "/api/history/{analysis_id}"} <= set(paths)
 
 
-def test_analyze_is_explicitly_unavailable_and_does_not_connect(client, monkeypatch):
-    def forbidden(*args, **kwargs):
-        pytest.fail("Stage 1 analyze must not access databases")
-    monkeypatch.setattr(routes, "database_connection", forbidden)
-    response = client.post("/api/analyze", json={"question": "分析销售额"})
-    assert response.status_code == 501
-    assert response.json()["error"]["code"] == "ANALYSIS_NOT_AVAILABLE"
+def test_analyze_unconfigured_is_safely_rejected(client):
+    response = client.post("/api/analyze", json={"request_id":str(uuid4()),"question":"分析销售额"})
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "DATABASE_NOT_CONFIGURED"
 
 
 @pytest.mark.parametrize("body", [{}, {"question": "  "}, {"question": "x" * 2001}, {"question": "sales", "session_id": "invalid"}, {"question": "sales", "sql": "DELETE FROM orders"}])
 def test_analyze_rejects_invalid_inputs(client, body):
-    response = client.post("/api/analyze", json=body)
+    response = client.post("/api/analyze", json={**body,"request_id":str(uuid4())})
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "VALIDATION_ERROR"
     assert "DELETE" not in response.text
@@ -110,3 +107,26 @@ def test_cors_is_local_only(client):
     assert client.options("/api/analyze", headers=headers).headers["access-control-allow-origin"] == "http://localhost:5173"
     headers["Origin"] = "https://untrusted.example"
     assert "access-control-allow-origin" not in client.options("/api/analyze", headers=headers).headers
+
+
+@pytest.mark.parametrize("rid", [None,"invalid",123])
+def test_request_id_is_required_uuid(client,rid):
+    response=client.post("/api/analyze",json={"question":"sales","request_id":rid})
+    assert response.status_code==422
+
+
+def test_stage2_status_and_response_contract(client,monkeypatch):
+    from app.schemas.api import AnalysisResponse,QueryResult
+    from datetime import timezone
+    result=AnalysisResponse(analysis_id=str(uuid4()),request_id=str(uuid4()),question="sales",
+        generated_sql="",summary="",metrics=[],chart_config=None,
+        query_result=QueryResult(columns=[],rows=[],row_count=0),execution_time_ms=0,
+        status="processing",created_at=datetime.now(timezone.utc))
+    monkeypatch.setattr(routes.AnalysisService,"run",lambda self,request:result)
+    monkeypatch.setattr(routes.AnalysisService,"read",lambda self,rid:result)
+    response=client.post("/api/analyze",json={"request_id":result.request_id,"question":"sales"})
+    assert response.status_code==202
+    assert {"analysis_id","request_id","question","generated_sql","columns","rows","row_count","status","error"}<=set(response.json())
+    assert client.get("/api/analysis-requests/"+result.request_id).status_code==200
+    assert client.get("/api/analysis-requests/not-uuid").status_code==422
+    assert client.get("/api/health").json()["stage"]==2

@@ -35,3 +35,16 @@ class AnalysisRecord(Base):
     execution_status: Mapped[str] = mapped_column(String(24))
     execution_time_ms: Mapped[int] = mapped_column(Integer)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, index=True)
+
+
+class AnalysisRequestRecord(Base):
+    __tablename__ = "analysis_requests"
+
+    request_id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    analysis_id: Mapped[str] = mapped_column(String(36), unique=True)
+    question: Mapped[str] = mapped_column(Text)
+    session_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    status: Mapped[str] = mapped_column(String(24))
+    response: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
+    lease_until: Mapped[datetime] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)

@@ -3,7 +3,7 @@ from datetime import datetime, timezone
 from sqlalchemy import inspect, text
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.core.config import AUTHORIZED_TABLES, Settings
+from app.core.config import AUTHORIZED_TABLES, AUTHORIZED_COLUMNS, Settings
 from app.db.connection import database_connection
 from app.schemas.api import ColumnInfo, DatabaseStatus, SchemaResponse, TableInfo
 
@@ -29,21 +29,25 @@ def read_status(settings: Settings) -> DatabaseStatus:
     return result
 
 
-def read_schema(settings: Settings) -> SchemaResponse:
+def schema_from_connection(connection, settings: Settings) -> SchemaResponse:
     tables = []
-    with database_connection(settings, "demo") as connection:
-        inspector = inspect(connection)
-        visible = set(inspector.get_table_names())
-        for name in AUTHORIZED_TABLES:
-            if name not in visible:
-                continue
-            primary_keys = set(inspector.get_pk_constraint(name)["constrained_columns"])
-            tables.append(TableInfo(
-                name=name, comment=inspector.get_table_comment(name).get("text") or "",
-                columns=[ColumnInfo(
-                    name=column["name"], data_type=str(column["type"]),
-                    primary_key=column["name"] in primary_keys,
-                    nullable=column["nullable"], comment=column.get("comment") or "",
-                ) for column in inspector.get_columns(name)],
-            ))
+    inspector = inspect(connection)
+    visible = set(inspector.get_table_names())
+    for name in AUTHORIZED_TABLES:
+        if name not in visible:
+            continue
+        primary_keys = set(inspector.get_pk_constraint(name)["constrained_columns"])
+        tables.append(TableInfo(
+            name=name, comment=inspector.get_table_comment(name).get("text") or "",
+            columns=[ColumnInfo(
+                name=column["name"], data_type=str(column["type"]),
+                primary_key=column["name"] in primary_keys,
+                nullable=column["nullable"], comment=column.get("comment") or "",
+            ) for column in inspector.get_columns(name) if column["name"] in AUTHORIZED_COLUMNS[name]],
+        ))
     return SchemaResponse(database_name=settings.demo_db_name, tables=tables)
+
+
+def read_schema(settings: Settings) -> SchemaResponse:
+    with database_connection(settings, "demo") as connection:
+        return schema_from_connection(connection, settings)

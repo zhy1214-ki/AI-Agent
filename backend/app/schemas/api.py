@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 class AnalyzeRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    request_id: UUID
     question: str = Field(min_length=1, max_length=2000)
     session_id: UUID | None = None
 
@@ -58,8 +59,14 @@ class QueryResult(BaseModel):
     row_count: int
 
 
+class AnalysisError(BaseModel):
+    code: str
+    message: str
+
+
 class AnalysisResponse(BaseModel):
     analysis_id: str
+    request_id: str | None = None
     question: str
     generated_sql: str
     summary: str
@@ -69,6 +76,12 @@ class AnalysisResponse(BaseModel):
     execution_time_ms: int
     status: str
     created_at: datetime
+    columns: list[str] = Field(default_factory=list)
+    rows: list[dict[str, Any]] = Field(default_factory=list)
+    row_count: int = 0
+    error: AnalysisError | None = None
+    # Additive extension point: stage 2 emits at most one query result.
+    result_sets: list[QueryResult] = Field(default_factory=list, max_length=1)
 
 
 class HistoryItem(BaseModel):

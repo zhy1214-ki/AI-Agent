@@ -3,6 +3,9 @@ export interface ChartSpec { type: ChartType; title: string; x_field: string; y_
 export interface QueryResult { columns: string[]; rows: Record<string, unknown>[]; row_count: number }
 export interface Metric { label: string; value: string | number; unit: string }
 export interface AnalysisReport {
+  request_id?: string | null; error?: { code: string; message: string } | null
+  columns?: string[]; rows?: Record<string, unknown>[]; row_count?: number
+  result_sets?: QueryResult[]
   analysis_id: string; question: string; generated_sql: string; summary: string; metrics: Metric[]
   chart_config: ChartSpec | null; query_result: QueryResult; execution_time_ms: number; status: string; created_at: string
 }

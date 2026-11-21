@@ -16,7 +16,7 @@ logger = logging.getLogger("analyst.api")
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="AI Data Analyst", version="0.1.0", description="第一阶段：项目基础与 UI。AI 分析接口尚未启用。")
+    app = FastAPI(title="AI Data Analyst", version="0.2.0", description="第二阶段：幂等 Text-to-SQL 与安全只读查询。")
     app.add_middleware(
         CORSMiddleware, allow_origins=get_settings().cors_origins,
         allow_methods=["GET", "POST"], allow_headers=["Content-Type"],

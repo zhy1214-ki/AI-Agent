@@ -7,11 +7,18 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
-AUTHORIZED_TABLES = ("categories", "customers", "products", "orders", "order_items")
+AUTHORIZED_COLUMNS = {
+    "categories": {"id", "name"},
+    "customers": {"id", "name", "created_at"},
+    "products": {"id", "name", "category_id", "price", "created_at"},
+    "orders": {"id", "customer_id", "total_amount", "status", "created_at"},
+    "order_items": {"id", "order_id", "product_id", "quantity", "unit_price"},
+}
+AUTHORIZED_TABLES = tuple(AUTHORIZED_COLUMNS)
 
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore")
+    model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore", hide_input_in_errors=True)
 
     mysql_host: str = "127.0.0.1"
     mysql_port: int = Field(default=3306, ge=1, le=65535)
@@ -29,6 +36,13 @@ class Settings(BaseSettings):
     qwen_model: str = "qwen-plus"
     qwen_api_key: SecretStr = SecretStr("")
     qwen_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+
+    qwen_timeout_seconds: int = Field(default=25, ge=1, le=60)
+    qwen_max_output_tokens: int = Field(default=1200, ge=128, le=2048)
+    query_timeout_ms: int = Field(default=3000, ge=100, le=10000)
+    query_max_rows: int = Field(default=200, ge=1, le=1000)
+    query_max_result_chars: int = Field(default=200000, ge=1000, le=1000000)
+    analysis_lease_seconds: int = Field(default=180, ge=120, le=600)
 
     def configured(self, role: Literal["app", "demo"]) -> bool:
         return bool(getattr(self, f"{role}_db_password").get_secret_value())
