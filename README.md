@@ -1,0 +1,195 @@
+# AI Data Analyst
+
+一个以分析报告为中心的轻量级 AI 数据分析助手。目标是通过自然语言查询 MySQL，以图表、指标与文字报告呈现有依据的业务洞察。
+
+**当前版本：0.1.0，第一阶段「项目初始化与 UI」。尚未接入 Qwen / LangGraph，尚未实现 Text-to-SQL、安全 SQL 执行及真实 AI 报告保存。不能标记为 V1.0 完成。**
+
+首页、工作台与报告画廊中的预览明确标为「界面示例」，只用于展示布局，不是模型输出或数据库查询结果。关闭「显示界面示例」后读取真实历史 API；请求分析会收到明确的 HTTP 501，不会偷偷返回示例结果。
+
+## 页面预览
+
+![探索首页，报告卡片均为界面示例](docs/screenshots/home.png)
+
+| 分析工作台（示例） | 数据源中心（示例结构） |
+| --- | --- |
+| ![工作台](docs/screenshots/analysis.png) | ![数据源](docs/screenshots/datasource.png) |
+
+其他截图：[历史报告](docs/screenshots/history.png)、[手机首页](docs/screenshots/home-mobile.png)。截图由本地 Edge / Playwright 生成，展示数据全部有示例标识。
+
+## 技术栈与当前功能
+
+- 后端：Python 3.11+、FastAPI、Pydantic Settings、SQLAlchemy 2、PyMySQL、Alembic。
+- 前端：Vue 3、TypeScript、Vite、Element Plus、Pinia、Vue Router、Axios、Apache ECharts。
+- 数据库：MySQL 8.0；`analyst_app` 保存应用记录，`analyst_demo` 承载演示业务数据。
+- UI：顶部导航、开放画布、浅色蓝紫主题、卡片报告；支持手机宽度。
+- 已实现：四个页面、问题输入与快捷填充、示例图表与动态数量指标、数据表格、SQL 只读抽屉与复制、报告标题搜索、数据库状态检测、授权表结构读取、历史快照读取。
+- 工程基础：统一 API 错误、参数验证、OpenAPI、独立数据库账户初始化、Alembic 初始迁移、90 天相对日期演示数据、自动化测试、可选 Compose 配置。
+- 后续阶段：Qwen、SQLGlot、Pandas、LangGraph 单 Agent、真实阶段反馈、分析保存与完整真实问数验收。第一阶段没有安装或实现这些尚未使用的模块。
+
+## 架构
+
+```mermaid
+flowchart LR
+  UI[Vue 3 四页面] -->|/api| API[FastAPI]
+  API -->|应用独立账户| APP[(analyst_app)]
+  API -->|只读账户，授权结构读取| DEMO[(analyst_demo)]
+  PREVIEW[明确标注的 UI fixtures] --> UI
+  ADMIN[手动确认的本机初始化脚本] --> APP
+  ADMIN --> DEMO
+```
+
+第一阶段 `/api/analyze` 在参数校验后直接返回 `ANALYSIS_NOT_AVAILABLE`，没有模型请求、SQL 执行或写入副作用。历史详情读取已有快照，不重新执行报告中的 SQL。
+
+## 项目结构
+
+```text
+backend/
+  app/
+    api/routes.py              # /api 路由
+    core/                     # 环境变量与业务错误
+    db/connection.py          # 分角色连接，短连接超时
+    models/records.py         # 会话与分析记录模型
+    schemas/api.py            # 前后端响应契约
+    services/database.py      # 真实连接检测、授权结构读取
+    main.py                   # FastAPI 与统一异常处理
+  alembic/                    # 应用库初始迁移
+  tests/                      # API、数据一致性、写入边界测试
+  requirements*.txt
+  .env.example
+frontend/
+  src/
+    api/  assets/  components/  data/  router/  stores/
+    types/  utils/  views/
+  e2e/                        # 浏览器交互、响应式验证与截图
+  package.json / package-lock.json
+database/
+  init/                       # 本机隔离建库、账户与业务表
+  seed/                       # 非覆盖式演示数据填充
+  local_db.py                 # 初始化/填充共享目标检查
+docs/
+  windows-setup.md
+  stage-1-report.md
+  screenshots/
+docker-compose.yml
+```
+
+没有为后续阶段创建空的 Agent 或工具目录。
+
+## Windows 快速启动：不需要数据库也能看界面
+
+需要 Python 3.11+ 和 Node.js 22.12+（本次验证使用 Python 3.12、Node.js 24）。详细步骤见 [Windows 本地运行说明](docs/windows-setup.md)。
+
+以下命令在项目根目录的 PowerShell 执行。本工作区已经安装依赖；新克隆时先执行：
+
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.lock.txt
+Copy-Item backend\.env.example backend\.env
+cd frontend
+npm ci
+```
+
+后端终端，在根目录执行：
+
+```powershell
+.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+```
+
+前端终端，在 `frontend` 执行：
+
+```powershell
+npm run dev
+```
+
+打开 [首页](http://127.0.0.1:5173)、[接口文档](http://127.0.0.1:8000/docs)、[健康检查](http://127.0.0.1:8000/api/health)。配置缺失会显示「待配置」，不会阻止浏览 UI。默认 Python 低于 3.11 时，请勿直接用它安装后端。
+
+## 环境变量
+
+后端始终从 `backend/.env` 加载配置；系统环境变量优先。文件已加入 `.gitignore`，不要上传真实凭证。
+
+| 变量 | 用途 |
+| --- | --- |
+| `MYSQL_HOST` / `MYSQL_PORT` | 默认 `127.0.0.1:3306`；初始化和填充只接受 loopback 主机 |
+| `APP_DB_NAME` / `DEMO_DB_NAME` | 固定 `analyst_app` / `analyst_demo`，防止误用其他库 |
+| `APP_DB_USER` / `APP_DB_PASSWORD` | 独立应用账户，应用库读写及向上迁移 |
+| `DEMO_DB_USER` / `DEMO_DB_PASSWORD` | `analyst_reader`，只授予五张演示业务表的 SELECT |
+| `DEMO_SEED_USER` / `DEMO_SEED_PASSWORD` | `analyst_seed`，仅填充脚本使用，演示库 SELECT / INSERT |
+| `MYSQL_ADMIN_USER` / `MYSQL_ADMIN_PASSWORD` | 仅手动初始化脚本使用；API 不使用管理员连接 |
+| `CORS_ORIGINS` | JSON 数组，默认两个本机 Vite 地址 |
+| `QWEN_MODEL` / `QWEN_API_KEY` / `QWEN_BASE_URL` | 后续阶段预留，第一阶段不读取密钥发起请求 |
+
+`backend/requirements-dev.lock.txt` 记录本次验证环境的精确依赖版本；`requirements.txt` 是运行依赖范围，`requirements-dev.txt` 是开发依赖入口。前端通过 `package-lock.json` 固定依赖。
+
+## 初始化独立的本机 MySQL
+
+**以下是手动步骤，本次开发没有执行真实数据库写入。** 先确认目标 MySQL 是专用本机测试实例；已有同名数据库若无本项目标记，脚本会拒绝接管。不要将业务库改名或手工加标记以绕过检查。
+
+在 `backend/.env` 填入管理员及三个专用账户的**四个不同密码**。新建专用账户名保留示例默认值。确认目标后，从根目录执行：
+
+```powershell
+.\.venv\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo
+.\.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
+.\.venv\Scripts\python.exe database\seed\seed_demo.py --confirm-local-demo
+```
+
+- 初始化只建缺失表，不删除数据，不重置已有账户密码；MySQL DDL 不可事务回滚，遇到中途失败应检查已创建的对象再重跑。
+- 填充仅在五张业务表全部为空时执行一个事务。已有任意业务数据则退出，不清空、不覆盖、不重复追加。
+- 数据相对首次填充当天生成，包含当天在内的 90 个日期、四个类别、80 名模拟客户和不同状态订单。订单金额严格等于明细 `quantity × unit_price` 之和。
+- 有效销售口径为 `status IN ('paid','completed')`；取消和待支付订单不计入销售额。金额单位人民币元。
+- 重复执行不会刷新历史种子日期；需要新的演示数据周期时，应先单独确认新环境或数据重置方案。
+- `_analyst_project` 是初始化目标标记，不向只读账户授权，也不通过结构 API 暴露。
+
+## 可选 Docker Compose
+
+Compose 提供隔离的 MySQL、FastAPI、Nginx/Vue 三个服务。数据库端口只绑定 `127.0.0.1:3307`，网页绑定 `127.0.0.1:8080`。配置已校验，镜像构建和容器联调尚未验证。
+
+先配置 `backend/.env` 四个不同密码，并在根目录按顺序执行：
+
+```powershell
+docker compose --env-file backend/.env up -d mysql
+# 等 MySQL 健康后，通过本机映射端口手动初始化。
+$env:MYSQL_PORT = '3307'
+.\.venv\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo --container-accounts
+.\.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
+.\.venv\Scripts\python.exe database\seed\seed_demo.py --confirm-local-demo
+Remove-Item Env:MYSQL_PORT
+docker compose --env-file backend/.env up -d --build backend frontend
+```
+
+容器模式的专用账户需要在隔离容器网络内访问，因此显式使用 `--container-accounts` 创建 `%` Host 账户；原生本机模式默认只创建 `localhost` 账户。容器内管理员不提供给后端；凭证没有写入镜像。不执行 `down -v`，以保留演示数据。
+
+## API
+
+| 方法与地址 | 第一阶段行为 |
+| --- | --- |
+| `GET /api/health` | 与数据库独立的健康响应，包含 `stage: 1`、`ai_enabled: false` |
+| `GET /api/database/status` | 真实状态，未配置/不可用/已连接；不返回凭证 |
+| `GET /api/database/schema` | 读取五张授权表结构；未配置返回 503 |
+| `POST /api/analyze` | 校验 `question`、可选 UUID `session_id`，然后返回 501 |
+| `GET /api/history?search=&limit=30` | 按会话标题搜索，时间倒序，最多 100 条 |
+| `GET /api/history/{uuid}` | 返回已保存报告快照，不执行其 SQL |
+
+错误格式为 `{"error":{"code":"...","message":"..."}}`；参数错误另有 `fields`。不会返回驱动异常原文或请求中的密钥。后端连接检测/结构读取有网络读写超时，**这不等同于后续安全查询的 MySQL 执行超时机制**。
+
+## 测试
+
+```powershell
+# 根目录：离线后端与数据脚本测试
+cd backend
+..\.venv\Scripts\python.exe -m pytest -q
+cd ..
+# 仅生成迁移 SQL，绝不连接数据库
+.\.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head --sql
+cd frontend
+npm run test
+npm run build
+npm run test:e2e
+```
+
+浏览器测试使用机器上已安装的 Microsoft Edge，自动启动并清理本项目临时服务，要求端口 8000 / 5173 空闲，且项目未配置数据库凭证。`screenshots.spec.ts` 会更新文档截图。若本机没有 Edge，可将 Playwright 的 `channel` 改为自己安装的 Chromium 通道，并准备对应浏览器。
+
+单元/API 测试使用离线测试替身及 SQLite 历史快照验证；浏览器连接真实本地 FastAPI，但未连接真实 MySQL 或 Qwen。完整测试结果和剩余验证项见 [第一阶段报告](docs/stage-1-report.md)。
+
+## GitHub 展示
+
+上传源码、迁移、脚本、依赖锁文件和截图；排除 `.env`、`.venv`、`node_modules`、构建输出与缓存。建议仓库简介明确注明「Phase 1 UI & foundation」，不要将示例截图描述为真实模型验收结果。本次没有初始化远程仓库、push 或部署任何服务。

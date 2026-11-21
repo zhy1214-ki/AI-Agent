@@ -1,0 +1,1 @@
+<template><div class="page-width inner-page"><div class="empty-state card"><span class="section-kicker">404</span><h1>这个页面还没有数据。</h1><p>页面地址可能已变更，请返回工作空间继续探索。</p><RouterLink to="/" class="primary-button">返回首页</RouterLink></div></div></template>
