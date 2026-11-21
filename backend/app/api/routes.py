@@ -21,7 +21,7 @@ router = APIRouter(prefix="/api")
 @router.get("/health", tags=["基础"])
 def health():
     settings = get_settings()
-    return {"status": "ok", "service": "AI Data Analyst", "version": "0.2.0", "stage": 2, "ai_enabled": bool(settings.qwen_api_key.get_secret_value() and settings.configured("app") and settings.configured("demo"))}
+    return {"status": "ok", "service": "AI Data Analyst", "version": "0.3.0", "stage": 3, "ai_enabled": bool(settings.qwen_api_key.get_secret_value() and settings.configured("app") and settings.configured("demo"))}
 
 
 @router.get("/database/status", response_model=DatabaseStatus, tags=["数据源"])
@@ -60,6 +60,7 @@ def history(
     with database_connection(settings, "app") as connection, Session(bind=connection) as session:
         items = [HistoryItem(
             analysis_id=record.id, question=record.question, title=title,
+            status=record.execution_status, is_complete=record.execution_status == "success",
             summary=record.analysis_result.get("summary", ""), chart_config=record.chart_config,
             query_result=record.query_result, created_at=record.created_at.replace(tzinfo=timezone.utc),
         ) for record, title in session.execute(statement)]
@@ -72,6 +73,8 @@ def history_detail(analysis_id: UUID, settings: Settings = Depends(get_settings)
         record = session.get(AnalysisRecord, str(analysis_id))
         if record is None:
             raise AppError(404, "REPORT_NOT_FOUND", "未找到该报告。")
+        if "analysis_sections" in record.analysis_result:
+            return AnalysisResponse.model_validate(record.analysis_result)
         return AnalysisResponse(
             analysis_id=record.id, question=record.question, generated_sql=record.generated_sql,
             summary=record.analysis_result.get("summary", ""), metrics=record.analysis_result.get("metrics", []),

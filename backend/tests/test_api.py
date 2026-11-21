@@ -129,4 +129,15 @@ def test_stage2_status_and_response_contract(client,monkeypatch):
     assert {"analysis_id","request_id","question","generated_sql","columns","rows","row_count","status","error"}<=set(response.json())
     assert client.get("/api/analysis-requests/"+result.request_id).status_code==200
     assert client.get("/api/analysis-requests/not-uuid").status_code==422
-    assert client.get("/api/health").json()["stage"]==2
+    assert client.get("/api/health").json()["stage"]==3
+
+
+@pytest.mark.parametrize("status",["processing","failed","interrupted","partial"])
+def test_old_cached_non_success_is_not_reported_as_complete(status):
+    from app.schemas.api import AnalysisResponse
+    from datetime import timezone
+    response=AnalysisResponse(
+        analysis_id=str(uuid4()),question="old report",generated_sql="",summary="",
+        metrics=[],chart_config=None,query_result={"columns":[],"rows":[],"row_count":0},
+        execution_time_ms=0,status=status,created_at=datetime.now(timezone.utc))
+    assert response.is_complete is False

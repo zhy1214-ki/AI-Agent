@@ -40,7 +40,7 @@ function submit() {
       <h1>AI 数据分析助手<span class="heading-spark">✦</span></h1>
       <p class="hero-description">使用自然语言分析你的业务数据，快速获取洞察、图表与可视化报告。</p>
       <QuestionInput v-model="workspace.question" :loading="submitting" @submit="submit" />
-      <div class="input-footnote"><ShieldCheck :size="13" /> 为只读数据分析而设计 <span>·</span> 第二阶段：安全只读问数，需配置数据源与 Qwen</div>
+      <div class="input-footnote"><ShieldCheck :size="13" /> 为只读数据分析而设计 <span>·</span> 第三阶段：受控 Agent 分析，需配置数据源与 Qwen</div>
       <div class="suggestion-label">灵感，从这里开始</div>
       <div class="suggestion-grid"><button v-for="(question, index) in suggestions" :key="question" class="suggestion" @click="workspace.question = question"><span :class="`suggestion-icon color-${index}`"><component :is="icons[index]" :size="18" /></span><span>{{ question }}</span><Plus :size="14" class="suggestion-plus" /></button></div>
     </section>

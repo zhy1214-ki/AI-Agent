@@ -4,9 +4,13 @@ import type { ChartSpec, QueryResult } from '../types'
 const colors = ['#7567ee', '#66a4fb', '#63c9b0', '#ffc66c']
 export function buildChartOption(spec: ChartSpec, data: QueryResult, mini = false): EChartsCoreOption {
   // Only known schema fields become ECharts options. No model-generated code, HTML or formatter.
-  if (!['line', 'bar', 'pie', 'donut'].includes(spec.type) || !data.columns.includes(spec.x_field) || !spec.y_fields.length || spec.y_fields.some(field => !data.columns.includes(field))) return { series: [] }
+  if (!['line', 'bar', 'pie', 'donut'].includes(spec.type) || !data.columns.includes(spec.x_field) || !spec.y_fields.length || new Set(spec.y_fields).size !== spec.y_fields.length || spec.y_fields.includes(spec.x_field) || spec.y_fields.some(field => !data.columns.includes(field))) return { series: [] }
   const rows = data.rows.slice(0, 200)
-  const numeric = (value: unknown): number => typeof value === 'number' && Number.isFinite(value) ? value : 0
+  const numeric = (value: unknown): number | null => {
+    if (typeof value !== 'number' && !(typeof value === 'string' && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value))) return null
+    const number = Number(value)
+    return Number.isFinite(number) && Math.abs(number) <= 1e15 ? number : null
+  }
   if (spec.type === 'pie' || spec.type === 'donut') return {
     color: colors, tooltip: { show: !mini, trigger: 'item', renderMode: 'richText' },
     legend: { show: !mini, bottom: 0, icon: 'circle', textStyle: { color: '#78839a', fontSize: 13 } },

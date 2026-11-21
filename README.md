@@ -2,7 +2,7 @@
 
 一个以分析报告为中心的轻量级 AI 数据分析助手。目标是通过自然语言查询 MySQL，以图表、指标与文字报告呈现有依据的业务洞察。
 
-**当前源码版本：0.2.0，第二阶段核心后端已实现并通过离线验证。Qwen Text-to-SQL、SQLGlot、安全只读执行器及持久化幂等已实现。真实 MySQL/Qwen 验收仍为 NOT_VERIFIED，不能标记为 V1.0 完成。**
+**当前源码版本：0.3.0，LangGraph 有界分析、Pandas 确定性统计、可信图表及最多两个结果区块已实现并通过离线验证。真实 MySQL/Qwen/端到端仍为 NOT_VERIFIED，不能标记为 V1.0 完成。**
 
 首页、工作台与报告画廊中的预览明确标为「界面示例」，只用于展示布局，不是模型输出或数据库查询结果。关闭「显示界面示例」后读取历史 API；仅用户主动提交才会生成 request_id 并 POST。刷新页面只查询原请求，不自动重发模型请求，不用固定示例冒充查询结果。
 
@@ -18,14 +18,15 @@
 
 ## 技术栈与当前功能
 
-- 后端：Python 3.11+、FastAPI、Pydantic Settings、SQLAlchemy 2、PyMySQL、Alembic、HTTPX、SQLGlot 28.10.1。
+- 后端：Python 3.11+、FastAPI、Pydantic Settings、SQLAlchemy 2、PyMySQL、Alembic、HTTPX、SQLGlot 28.10.1、LangGraph 1.0.10、Pandas 2.3.3。
 - 前端：Vue 3、TypeScript、Vite、Element Plus、Pinia、Vue Router、Axios、Apache ECharts。
 - 数据库：MySQL 8.0；`analyst_app` 保存应用记录，`analyst_demo` 承载演示业务数据。
 - UI：顶部导航、开放画布、浅色蓝紫主题、卡片报告；支持手机宽度。
 - 已实现：四个页面、问题输入与快捷填充、示例图表与动态数量指标、数据表格、SQL 只读抽屉与复制、报告标题搜索、数据库状态检测、授权表结构读取、历史快照读取。
 - 工程基础：统一 API 错误、参数验证、OpenAPI、独立数据库账户初始化、Alembic 初始迁移、90 天相对日期演示数据、自动化测试、可选 Compose 配置。
 - 第二阶段：结构化 Text-to-SQL、AST 表/字段白名单、实际权限核验、只读事务/超时/行数限制、请求幂等及历史快照保存。见 [阶段报告](docs/stage-2-report.md)。
-- 第三阶段待开发：Pandas 分析、LangGraph 单 Agent、阶段反馈、多结果图表及复合问题。尚未进入。
+- 第三阶段：单 StateGraph、最多两条计划查询、Pandas 统计/趋势/TopN、四类可信图表、多区块报告及明确部分失败，见 [第三阶段报告](docs/stage-3-report.md)。
+- 下一阶段建议：独立授权后的真实 MySQL/Qwen/端到端验收，以及必要的真实进度反馈与交付完善；本轮未执行。
 
 ## 架构
 
@@ -39,7 +40,7 @@ flowchart LR
   ADMIN --> DEMO
 ```
 
-第二阶段 /api/analyze 需要 UUID request_id 和 question。数据库主键控制唯一执行权，完成或失败均缓存结果，处理中返回202；过期遗留请求标记 interrupted，不自动重试。历史详情读取保存快照，不重跑 SQL。配置或迁移缺失时安全拒绝。
+当前 /api/analyze 需要 UUID request_id 和 question。数据库主键控制唯一执行权，完成或失败均缓存结果，处理中返回202；过期遗留请求标记 interrupted，不自动重试。历史详情读取保存快照，不重跑 SQL。配置或迁移缺失时安全拒绝。
 
 0002仅新增 analysis_requests，不改旧表；本轮未应用真实迁移。实际执行前须独立确认目标、备份和迁移授权，见 [迁移说明](docs/stage-2-migration.md)。
 
@@ -58,6 +59,9 @@ backend/
     services/sql_safety.py    # SQLGlot MySQL AST 白名单
     services/query.py         # 权限核验与受控只读查询
     services/analysis.py      # 持久化幂等与历史保存
+    agent/workflow.py         # 最多两个查询的 StateGraph
+    services/data_analysis.py # 受限 Pandas 与确定性统计
+    services/charts.py        # 可信图表类型及字段绑定
     main.py                   # FastAPI 与统一异常处理
   alembic/                    # 应用库初始迁移
   tests/                      # API、数据一致性、写入边界测试
@@ -80,7 +84,7 @@ docs/
 docker-compose.yml
 ```
 
-没有为后续阶段创建空的 Agent 或工具目录。
+Agent 模块为已实现的有界 StateGraph，不是空目录；未引入多 Agent、MCP 或工作流编辑器。
 
 ## Windows 快速启动：不需要数据库也能看界面
 
@@ -169,7 +173,7 @@ docker compose --env-file backend/.env up -d --build backend frontend
 
 | 方法与地址 | 当前源码行为 |
 | --- | --- |
-| `GET /api/health` | 不连接数据库，stage: 2；ai_enabled只反映配置齐备，不代表在线验收 |
+| `GET /api/health` | 不连接数据库，stage: 3；ai_enabled只反映配置齐备，不代表在线验收 |
 | `GET /api/database/status` | 真实状态，未配置/不可用/已连接；不返回凭证 |
 | `GET /api/database/schema` | 读取五张授权表结构；未配置返回 503 |
 | `POST /api/analyze` | 必填UUID request_id、question，可选session_id；执行单次安全查询或返回持久化缓存 |
@@ -196,10 +200,31 @@ npm run test:e2e
 
 浏览器测试使用机器上已安装的 Microsoft Edge，自动启动并清理本项目临时服务，要求端口 8000 / 5173 空闲，且项目未配置数据库凭证。`screenshots.spec.ts` 会更新文档截图。若本机没有 Edge，可将 Playwright 的 `channel` 改为自己安装的 Chromium 通道，并准备对应浏览器。
 
-单元/API 测试使用离线测试替身及 SQLite 历史快照验证；浏览器连接真实本地 FastAPI，但未连接真实 MySQL 或 Qwen。历史基础检查见 [第一阶段报告](docs/stage-1-report.md)；新增和受影响的检查、契约及真实验收边界见 [第二阶段报告](docs/stage-2-report.md)。
+单元/API 测试使用离线测试替身及 SQLite 历史快照验证；浏览器连接真实本地 FastAPI，但未连接真实 MySQL 或 Qwen。历史基础检查见 [第一阶段报告](docs/stage-1-report.md)；第二阶段证据见 [第二阶段报告](docs/stage-2-report.md)，本轮新增及受影响验证见 [第三阶段报告](docs/stage-3-report.md)。
 
 第二阶段独立浏览器Mock：在frontend执行 npx playwright test -c playwright.stage2.config.ts，临时使用5174，所有根/api请求拦截为合成数据，不启动后端；测试端口须空闲。
 
 ## GitHub 展示
 
-上传源码、迁移、脚本、依赖锁文件和截图；排除 `.env`、`.venv`、`node_modules`、构建输出与缓存。建议仓库简介明确注明「Phase 2 core backend / offline verified」，不要将示例截图描述为真实模型验收结果。本次没有初始化远程仓库、push 或部署任何服务。
+上传源码、迁移、脚本、依赖锁文件和截图；排除 `.env`、`.venv`、`node_modules`、构建输出与缓存。建议仓库简介明确注明「Phase 3 bounded Agent / offline verified」，不要将示例截图描述为真实模型验收结果。本次没有初始化远程仓库、push 或部署任何服务。
+
+
+## V0.3 多区块报告
+
+请求仍复用同一个request_id。规则规划器支持趋势、最多Top5排名、分类占比中的最多两项；
+例如“最近30天销售趋势和Top5商品”。不增加模型规划或摘要调用，每个区块最多一次Qwen。
+所有查询逐条经过原SQL安全层及专用只读执行器。没有自动SQL自修复或无限循环。
+
+新增analysis_sections、is_complete、planned_queries、completed_queries、agent_steps、
+tool_counts和error.stage；原平铺结果映射首个成功区块，旧单结果客户端继续工作。
+部分失败status=partial/is_complete=false，保留成功区块，错误阶段明确且不重试。
+历史JSON保存全部区块，不需要新增迁移，0002仍须在独立授权后方可应用。
+
+Pandas只处理受限查询结果，缺失值不补零、不补造日期。指标及摘要由确定性计算得到；
+模型不生成指标、Python或JavaScript。金额表格保留十进制字符串。
+图表只允许受字段验证的line/bar/pie/donut，过多点、精度不适合、标签重复等退化表格。
+LangGraph不使用外部checkpoint服务，并在执行上下文禁用远程追踪，不变更全局环境。
+
+本轮：新增及受影响后端98例PASS、前端图表9例PASS、浏览器Mock6场景PASS、类型/构建PASS。
+这些不是实际MySQL或Qwen验收。测试执行记录见第三阶段报告，未执行部署或Git提交。
+第三阶段浏览器命令：npx playwright test -c playwright.stage3.config.ts；仅使用临时Vite及API拦截。

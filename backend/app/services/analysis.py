@@ -12,8 +12,7 @@ from app.core.errors import AppError
 from app.db.connection import database_connection
 from app.models.records import AnalysisRecord, AnalysisRequestRecord, ChatSession, utc_now
 from app.schemas.api import AnalysisError, AnalysisResponse, AnalyzeRequest, QueryResult
-from app.services import query, qwen
-from app.services.sql_safety import validate_sql
+from app.agent.workflow import run_agent
 
 
 class AnalysisService:
@@ -31,7 +30,7 @@ class AnalysisService:
             analysis_id=record.analysis_id, request_id=record.request_id,
             question=record.question, generated_sql="", summary="", metrics=[],
             chart_config=None, query_result=QueryResult(columns=[], rows=[], row_count=0),
-            execution_time_ms=0, status=status, error=error,
+            execution_time_ms=0, status=status, error=error, is_complete=status == "success",
             created_at=record.created_at.replace(tzinfo=timezone.utc),
         )
 
@@ -98,19 +97,24 @@ class AnalysisService:
             return self.read(request_id)
 
         try:
-            schema = query.authorized_schema(self.settings)
-            self.require_owner(request_id)
-            proposal = qwen.generate_sql(request.question, schema, self.settings)
-            if not proposal.answerable:
-                raise AppError(422, "QUESTION_UNSUPPORTED", "该问题无法由当前授权数据和单条只读查询回答。")
-            safe_sql = validate_sql(proposal.sql, schema, self.settings.query_max_rows)
-            self.require_owner(request_id)
-            generated_sql, result, elapsed = query.execute_query(safe_sql, self.settings)
-            response = self.response(record, "success").model_copy(update={
-                "generated_sql": generated_sql, "summary": "查询完成，共返回 " + str(result.row_count) + " 行。第三阶段将补充数据分析结论。",
+            state = run_agent(request_id, request.question, self.settings, self.require_owner)
+            sections = state["analysis_sections"]
+            completed = [section for section in sections if section.status == "success"]
+            primary = completed[0] if completed else None
+            result = QueryResult(columns=primary.columns, rows=primary.rows, row_count=primary.row_count) if primary else QueryResult(columns=[], rows=[], row_count=0)
+            response = self.response(record, state["status"]).model_copy(update={
+                "generated_sql": primary.generated_sql if primary else "",
+                "summary": state["summary"], "metrics": primary.metrics if primary else [],
+                "chart_config": primary.chart_spec if primary else None,
                 "query_result": result, "columns": result.columns, "rows": result.rows,
-                "row_count": result.row_count, "result_sets": [result],
-                "execution_time_ms": elapsed,
+                "row_count": result.row_count, "analysis_sections": sections,
+                "result_sets": [QueryResult(columns=s.columns, rows=s.rows, row_count=s.row_count) for s in completed],
+                "execution_time_ms": primary.execution_time_ms if primary else 0,
+                "total_execution_time_ms": sum(s.execution_time_ms or 0 for s in completed),
+                "error": state["error"], "is_complete": state["status"] == "success",
+                "planned_queries": len(state["analysis_plan"]), "completed_queries": len(completed),
+                "current_step": state["current_step"], "agent_steps": state["agent_steps"],
+                "tool_counts": state["tool_counts"],
             })
         except AppError as exc:
             response = self.response(record, "failed", AnalysisError(code=exc.code, message=exc.message))
@@ -126,7 +130,7 @@ class AnalysisService:
                 AnalysisRequestRecord.status == "processing",
                 AnalysisRequestRecord.lease_until > utc_now(),
             ).values(status=response.status, response=response.model_dump(mode="json"))).rowcount
-            if changed and response.status == "success":
+            if changed and response.status in {"success", "partial"}:
                 session_id = record.session_id or str(uuid4())
                 if not record.session_id:
                     session.add(ChatSession(id=session_id, title=record.question[:200]))
@@ -134,9 +138,11 @@ class AnalysisService:
                 session.add(AnalysisRecord(
                     id=record.analysis_id, session_id=session_id, question=record.question,
                     generated_sql=response.generated_sql,
-                    analysis_result={"summary": response.summary, "metrics": []},
-                    chart_config=None, query_result=response.query_result.model_dump(mode="json"),
-                    execution_status="success", execution_time_ms=response.execution_time_ms,
+                    analysis_result=response.model_dump(mode="json"),
+                    chart_config=response.chart_config.model_dump() if response.chart_config else None,
+                    query_result=response.query_result.model_dump(mode="json"),
+                    execution_status=response.status, execution_time_ms=response.execution_time_ms,
+                    created_at=record.created_at,
                 ))
                 # Result cache + history insert commit atomically, before HTTP response.
         if changed:

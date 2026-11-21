@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('home, suggestions and real unavailable AI response', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'AI 数据分析助手' })).toBeVisible()
-  await expect(page.getByText('V0.2 · 第二阶段')).toBeVisible()
+  await expect(page.getByText('V0.3 · 第三阶段')).toBeVisible()
   await page.getByRole('button', { name: '最近 30 天的销售趋势如何？' }).click()
   await expect(page.getByRole('textbox', { name: '数据分析问题' })).toHaveValue('最近 30 天的销售趋势如何？')
   await page.route('**/api/analyze', route => route.fulfill({ status: 503, json: { error: { code: 'DATABASE_NOT_CONFIGURED', message: '尚未配置数据库凭证' } } }))

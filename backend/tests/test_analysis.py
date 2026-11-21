@@ -12,6 +12,7 @@ from app.core.errors import AppError
 from app.models.records import Base, AnalysisRequestRecord, AnalysisRecord, ChatSession, utc_now
 from app.schemas.api import AnalyzeRequest, QueryResult
 from app.services import analysis
+from app.agent import workflow
 from app.services.analysis import AnalysisService
 from app.services.qwen import SQLProposal
 
@@ -34,9 +35,9 @@ def runtime(tmp_path, monkeypatch, settings, schema):
     def execute(*args):
         counts["query"]+=1
         return "SELECT id FROM analyst_demo.orders LIMIT 200",QueryResult(columns=["id"],rows=[{"id":42}],row_count=1),7
-    monkeypatch.setattr(analysis.query,"authorized_schema",lambda s:schema)
-    monkeypatch.setattr(analysis.qwen,"generate_sql",model)
-    monkeypatch.setattr(analysis.query,"execute_query",execute)
+    monkeypatch.setattr(workflow.query,"authorized_schema",lambda s:schema)
+    monkeypatch.setattr(workflow.qwen,"generate_sql",model)
+    monkeypatch.setattr(workflow.query,"execute_query",execute)
     yield AnalysisService(settings),engine,counts,model
     engine.dispose()
 
@@ -68,7 +69,7 @@ def test_concurrent_first_insert_has_one_durable_owner(runtime,monkeypatch):
         started.set()
         assert release.wait(5)
         return model(*args)
-    monkeypatch.setattr(analysis.qwen,"generate_sql",blocked)
+    monkeypatch.setattr(workflow.qwen,"generate_sql",blocked)
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures=[pool.submit(service.run,req) for _ in range(2)]
         assert started.wait(5)
@@ -93,7 +94,7 @@ def test_failed_model_is_cached_without_retry(runtime,monkeypatch):
     def fail(*args):
         counts["model"]+=1
         raise AppError(504,"QWEN_TIMEOUT","safe timeout")
-    monkeypatch.setattr(analysis.qwen,"generate_sql",fail)
+    monkeypatch.setattr(workflow.qwen,"generate_sql",fail)
     response=service.run(req)
     assert response.status=="failed" and response.error.code=="QWEN_TIMEOUT"
     assert service.run(req)==response
@@ -102,14 +103,14 @@ def test_failed_model_is_cached_without_retry(runtime,monkeypatch):
 
 def test_invalid_sql_never_reaches_executor(runtime,monkeypatch):
     service,_,counts,_=runtime
-    monkeypatch.setattr(analysis.qwen,"generate_sql",lambda *a:SQLProposal(answerable=True,sql="DELETE FROM orders",explanation="bad"))
+    monkeypatch.setattr(workflow.qwen,"generate_sql",lambda *a:SQLProposal(answerable=True,sql="DELETE FROM orders",explanation="bad"))
     result=service.run(request())
     assert result.status=="failed" and result.error.code=="SQL_NOT_ALLOWED" and counts["query"]==0
 
 
 def test_unknown_question_is_explicit(runtime,monkeypatch):
     service,_,counts,_=runtime
-    monkeypatch.setattr(analysis.qwen,"generate_sql",lambda *a:SQLProposal(answerable=False,sql="",explanation="unsupported"))
+    monkeypatch.setattr(workflow.qwen,"generate_sql",lambda *a:SQLProposal(answerable=False,sql="",explanation="unsupported"))
     result=service.run(request())
     assert result.error.code=="QUESTION_UNSUPPORTED" and counts["query"]==0
 
@@ -117,7 +118,7 @@ def test_unknown_question_is_explicit(runtime,monkeypatch):
 def test_no_permissions_stops_before_model(runtime,monkeypatch):
     service,_,counts,_=runtime
     def deny(*a):raise AppError(503,"READONLY_PERMISSION_UNVERIFIED","denied")
-    monkeypatch.setattr(analysis.query,"authorized_schema",deny)
+    monkeypatch.setattr(workflow.query,"authorized_schema",deny)
     assert service.run(request()).error.code=="READONLY_PERMISSION_UNVERIFIED"
     assert counts=={"model":0,"query":0}
 
@@ -141,7 +142,7 @@ def test_late_worker_cannot_publish_after_lease_expires(runtime,monkeypatch):
             session.execute(update(AnalysisRequestRecord).values(lease_until=utc_now()-timedelta(seconds=1)))
             session.commit()
         return model(*args)
-    monkeypatch.setattr(analysis.qwen,"generate_sql",expired)
+    monkeypatch.setattr(workflow.qwen,"generate_sql",expired)
     result=service.run(req)
     assert result.status=="interrupted" and counts["query"]==0
 
@@ -180,7 +181,7 @@ def test_query_timeout_is_terminal_and_not_replayed(runtime,monkeypatch):
     def fail(*args):
         counts["query"]+=1
         raise AppError(504,"QUERY_TIMEOUT","safe timeout")
-    monkeypatch.setattr(analysis.query,"execute_query",fail)
+    monkeypatch.setattr(workflow.query,"execute_query",fail)
     response=service.run(req)
     assert response.status=="failed" and response.error.code=="QUERY_TIMEOUT"
     assert service.run(req)==response and counts=={"model":1,"query":1}
@@ -208,3 +209,87 @@ def test_api_analysis_to_history_offline_pipeline(runtime,settings,monkeypatch):
         detail=client.get("/api/history/"+saved["analysis_id"]).json()
         assert detail["rows"]==[{"id":42}] and detail["columns"]==["id"]
     assert counts=={"model":1,"query":1}
+
+
+def test_two_query_task_cache_is_one_logical_request(runtime,settings):
+    service,engine,counts,_=runtime
+    req=AnalyzeRequest(request_id=uuid4(),question="最近30天趋势和Top5商品")
+    response=service.run(req)
+    assert response.status=="success" and response.is_complete
+    assert len(response.analysis_sections)==response.completed_queries==response.planned_queries==2
+    assert response.execution_time_ms==7 and response.total_execution_time_ms==14
+    assert AnalysisService(settings).run(req)==response and counts=={"model":2,"query":2}
+    with Session(engine) as session:
+        saved=session.scalars(select(AnalysisRecord)).one()
+        assert len(saved.analysis_result["analysis_sections"])==2
+
+
+def test_partial_report_and_error_are_cached_in_history(runtime,monkeypatch):
+    service,engine,counts,_=runtime
+    original=workflow.query.execute_query
+    def fail_second(*args):
+        if counts["query"]==1:
+            counts["query"]+=1
+            raise AppError(504,"QUERY_TIMEOUT","safe failure")
+        return original(*args)
+    monkeypatch.setattr(workflow.query,"execute_query",fail_second)
+    req=AnalyzeRequest(request_id=uuid4(),question="趋势和Top5商品")
+    response=service.run(req)
+    assert response.status=="partial" and not response.is_complete
+    assert response.completed_queries==1 and response.planned_queries==2
+    assert response.error.stage=="execute_query"
+    assert service.run(req)==response and counts=={"model":2,"query":2}
+    with Session(engine) as session:
+        record=session.scalars(select(AnalysisRecord)).one()
+        assert record.execution_status=="partial"
+        assert record.analysis_result["error"]["stage"]=="execute_query"
+        assert record.analysis_result["is_complete"] is False
+
+
+def test_concurrent_two_query_request_is_executed_only_once(runtime,monkeypatch):
+    service,engine,counts,model=runtime
+    req=AnalyzeRequest(request_id=uuid4(),question="趋势和Top5商品")
+    started=Event();release=Event()
+    def pause_first(*args):
+        started.set()
+        assert release.wait(5)
+        return model(*args)
+    monkeypatch.setattr(workflow.qwen,"generate_sql",pause_first)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        owner=pool.submit(service.run,req)
+        assert started.wait(5)
+        duplicate=pool.submit(service.run,req).result(timeout=5)
+        assert duplicate.status=="processing"
+        release.set()
+        result=owner.result(timeout=5)
+    assert result.status=="success" and counts=={"model":2,"query":2}
+    assert service.run(req)==result and counts=={"model":2,"query":2}
+
+
+def test_partial_api_and_saved_history_never_hide_incompleteness(runtime,settings,monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.api import routes
+    from app.core.config import get_settings
+    from app.main import create_app
+    service,engine,counts,_=runtime
+    original=workflow.query.execute_query
+    def fail_second(*args):
+        if counts["query"]==1:
+            counts["query"]+=1
+            raise AppError(504,"QUERY_TIMEOUT","safe failure")
+        return original(*args)
+    monkeypatch.setattr(workflow.query,"execute_query",fail_second)
+    monkeypatch.setattr(routes,"database_connection",analysis.database_connection)
+    app=create_app();app.dependency_overrides[get_settings]=lambda:settings
+    body={"request_id":str(uuid4()),"question":"趋势和Top5商品"}
+    with TestClient(app) as client:
+        response=client.post("/api/analyze",json=body).json()
+        assert response["status"]=="partial" and response["is_complete"] is False
+        assert response["analysis_sections"][0]["status"]=="success"
+        assert response["analysis_sections"][1]["error"]["stage"]=="execute_query"
+        assert client.get("/api/analysis-requests/"+body["request_id"]).json()==response
+        assert client.get("/api/history/"+response["analysis_id"]).json()==response
+        item=client.get("/api/history").json()["items"][0]
+        assert item["status"]=="partial" and item["is_complete"] is False
+        assert client.post("/api/analyze",json=body).json()==response
+    assert counts=={"model":2,"query":2}

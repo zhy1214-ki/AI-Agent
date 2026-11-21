@@ -24,9 +24,15 @@ describe('schema-only chart conversion', () => {
   it('bounds rendering and handles nonfinite numbers safely', () => {
     const rows = Array.from({ length: 300 }, () => ({ 日期: 'a', 销售额: Infinity }))
     const option = buildChartOption(spec, { ...data, rows, row_count: 300 })
-    expect(option).toMatchObject({ series: [{ data: Array(200).fill(0) }] })
+    expect(option).toMatchObject({ series: [{ data: Array(200).fill(null) }] })
   })
   it('supports an empty result without fabricated values', () => {
     expect(buildChartOption(spec, { ...data, rows: [], row_count: 0 })).toMatchObject({ series: [{ data: [] }] })
   })
+})
+
+
+it('converts exact decimal strings for charts while keeping missing values as gaps', () => {
+  const option = buildChartOption(spec, { ...data, rows: [{ 日期: 'a', 销售额: '12.30' }, { 日期: 'b', 销售额: null }], row_count: 2 })
+  expect(option).toMatchObject({ series: [{ data: [12.3, null] }] })
 })
