@@ -103,10 +103,11 @@ def test_history_parameter_validation(client, path):
 
 
 def test_cors_is_local_only(client):
-    headers = {"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"}
-    assert client.options("/api/analyze", headers=headers).headers["access-control-allow-origin"] == "http://localhost:5173"
-    headers["Origin"] = "https://untrusted.example"
-    assert "access-control-allow-origin" not in client.options("/api/analyze", headers=headers).headers
+    headers = {"Origin": "http://localhost:5174", "Access-Control-Request-Method": "POST"}
+    assert client.options("/api/analyze", headers=headers).headers["access-control-allow-origin"] == "http://localhost:5174"
+    for origin in ["http://localhost:5173", "https://untrusted.example"]:
+        headers["Origin"] = origin
+        assert "access-control-allow-origin" not in client.options("/api/analyze", headers=headers).headers
 
 
 @pytest.mark.parametrize("rid", [None,"invalid",123])

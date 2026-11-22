@@ -18,6 +18,7 @@ service-account*.json
 
 # Python environments, bytecode and test/tool caches.
 .venv/
+.venv-r1/
 venv/
 env/
 ENV/

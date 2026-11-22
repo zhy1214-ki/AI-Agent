@@ -27,14 +27,14 @@ services:
       QWEN_TIMEOUT_SECONDS: ${QWEN_TIMEOUT_SECONDS:-25}
       QUERY_TIMEOUT_MS: ${QUERY_TIMEOUT_MS:-3000}
       QUERY_MAX_ROWS: ${QUERY_MAX_ROWS:-200}
-      CORS_ORIGINS: '["http://localhost:8080","http://127.0.0.1:8080"]'
+      CORS_ORIGINS: '["http://localhost:8082","http://127.0.0.1:8082"]'
     depends_on:
       mysql:
         condition: service_healthy
   frontend:
     build: ./frontend
     ports:
-      - '127.0.0.1:8080:80'
+      - '127.0.0.1:8082:80'
     depends_on:
       - backend
 volumes:

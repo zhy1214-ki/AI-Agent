@@ -4,6 +4,15 @@
 
 **当前源码版本：0.3.0，LangGraph 有界分析、Pandas 确定性统计、可信图表及最多两个结果区块已实现并通过离线验证。真实 MySQL/Qwen/端到端仍为 NOT_VERIFIED，不能标记为 V1.0 完成。**
 
+| 阶段 | 当前状态 |
+| --- | --- |
+| V0.1 | 已完成 |
+| V0.2 | CODE_COMPLETE / OFFLINE_PASS |
+| V0.3 | CODE_COMPLETE / OFFLINE_PASS |
+| R1 | 环境隔离与健康联调 PASS |
+| R2 | 真实 MySQL 验收 NOT_VERIFIED |
+| R3—R6 | 真实业务验收 NOT_VERIFIED |
+
 首页、工作台与报告画廊中的预览明确标为「界面示例」，只用于展示布局，不是模型输出或数据库查询结果。关闭「显示界面示例」后读取历史 API；仅用户主动提交才会生成 request_id 并 POST。刷新页面只查询原请求，不自动重发模型请求，不用固定示例冒充查询结果。
 
 ## 页面预览
@@ -88,31 +97,35 @@ Agent 模块为已实现的有界 StateGraph，不是空目录；未引入多 Ag
 
 ## Windows 快速启动：不需要数据库也能看界面
 
-需要 Python 3.11+ 和 Node.js 22.12+（本次验证使用 Python 3.12、Node.js 24）。详细步骤见 [Windows 本地运行说明](docs/windows-setup.md)。
+需要 Node.js 22.12+。源码要求 Python 3.11+，当前精确锁文件中的 NumPy 2.5.5 要求 Python 3.12+；R1 已使用独立 CPython 3.13.13 x64 验证全部锁定依赖。详细步骤见 [Windows 本地运行说明](docs/windows-setup.md)。
 
-以下命令在项目根目录的 PowerShell 执行。本工作区已经安装依赖；新克隆时先执行：
+**环境隔离 R1 已通过：**本项目使用并行环境 `.venv-r1`，基础解释器为现有 Miniconda 的 CPython 3.13.13，不依赖 RAG-Knowledge。原有 `.venv` 保留，不用于下面的启动命令。68 项锁定依赖、196 项后端离线测试、Vite 5174 与 FastAPI 8002 的健康联调均已通过，见 [R1 报告](docs/environment-isolation-r1.md)。这些结果不代表真实数据库或模型验收通过。
+
+当前工作区已经安装依赖并运行服务，不要重复创建环境或启动服务。下面仅供新克隆且环境不存在时使用；其他机器应将解释器路径替换为独立于其他项目的兼容解释器。本次本地提交不执行这些命令：
 
 ```powershell
-py -3.12 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements-dev.lock.txt
-Copy-Item backend\.env.example backend\.env
+$IndependentPython = 'D:\python123\yolov5_common_objects\miniconda3\python.exe'
+if (Test-Path -LiteralPath '.venv-r1') { throw '.venv-r1 already exists; do not overwrite' }
+& $IndependentPython -m venv .venv-r1
+.\.venv-r1\Scripts\python.exe -m pip install -r backend\requirements-dev.lock.txt
+if (-not (Test-Path -LiteralPath 'backend\.env')) { Copy-Item backend\.env.example backend\.env }
 cd frontend
 npm ci
 ```
 
-后端终端，在根目录执行：
+仅在本项目后端未运行且已授权启动时，在根目录执行：
 
 ```powershell
-.\.venv\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+.\.venv-r1\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8002
 ```
 
-前端终端，在 `frontend` 执行：
+仅在前端未运行且已授权启动时，在 `frontend` 执行：
 
 ```powershell
 npm run dev
 ```
 
-打开 [首页](http://127.0.0.1:5173)、[接口文档](http://127.0.0.1:8000/docs)、[健康检查](http://127.0.0.1:8000/api/health)。配置缺失会显示「待配置」，不会阻止浏览 UI。默认 Python 低于 3.11 时，请勿直接用它安装后端。
+前端地址为 [首页](http://127.0.0.1:5174)，`/api` 代理到 `127.0.0.1:8002`，启用 strictPort；后端提供 [接口文档](http://127.0.0.1:8002/docs) 和 [健康检查](http://127.0.0.1:8002/api/health)。R1-D 的直连与代理健康检查均返回 200、JSON 一致，后端仅执行过一次受控启动。该进程禁用了数据库及 Qwen 凭证，`ai_enabled=false`；本阶段不测试分析接口。
 
 ## 环境变量
 
@@ -120,13 +133,13 @@ npm run dev
 
 | 变量 | 用途 |
 | --- | --- |
-| `MYSQL_HOST` / `MYSQL_PORT` | 默认 `127.0.0.1:3306`；初始化和填充只接受 loopback 主机 |
+| `MYSQL_HOST` / `MYSQL_PORT` | 本机测试默认 `127.0.0.1:3307`；容器内由 Compose 明确覆盖为 `mysql:3306`；不使用已有宿主机 3306 实例 |
 | `APP_DB_NAME` / `DEMO_DB_NAME` | 固定 `analyst_app` / `analyst_demo`，防止误用其他库 |
 | `APP_DB_USER` / `APP_DB_PASSWORD` | 独立应用账户，应用库读写及向上迁移 |
 | `DEMO_DB_USER` / `DEMO_DB_PASSWORD` | `analyst_reader`，只授予五张演示业务表的 SELECT |
 | `DEMO_SEED_USER` / `DEMO_SEED_PASSWORD` | `analyst_seed`，仅填充脚本使用，演示库 SELECT / INSERT |
 | `MYSQL_ADMIN_USER` / `MYSQL_ADMIN_PASSWORD` | 仅手动初始化脚本使用；API 不使用管理员连接 |
-| `CORS_ORIGINS` | JSON 数组，默认两个本机 Vite 地址 |
+| `CORS_ORIGINS` | JSON 数组，本地默认 `localhost:5174` / `127.0.0.1:5174`；Compose 使用网页端口 8082 |
 | `QWEN_MODEL` / `QWEN_API_KEY` / `QWEN_BASE_URL` | 第二阶段配置，仅后端使用；本轮真实请求0次 |
 
 `backend/requirements-dev.lock.txt` 记录本次验证环境的精确依赖版本；`requirements.txt` 是运行依赖范围，`requirements-dev.txt` 是开发依赖入口。前端通过 `package-lock.json` 固定依赖。
@@ -138,9 +151,9 @@ npm run dev
 在 `backend/.env` 填入管理员及三个专用账户的**四个不同密码**。新建专用账户名保留示例默认值。确认目标后，从根目录执行：
 
 ```powershell
-.\.venv\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo
-.\.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
-.\.venv\Scripts\python.exe database\seed\seed_demo.py --confirm-local-demo
+.\.venv-r1\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo
+.\.venv-r1\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
+.\.venv-r1\Scripts\python.exe database\seed\seed_demo.py --confirm-local-demo
 ```
 
 - 初始化只建缺失表，不删除数据，不重置已有账户密码；MySQL DDL 不可事务回滚，遇到中途失败应检查已创建的对象再重跑。
@@ -152,7 +165,7 @@ npm run dev
 
 ## 可选 Docker Compose
 
-Compose 提供隔离的 MySQL、FastAPI、Nginx/Vue 三个服务。数据库端口只绑定 `127.0.0.1:3307`，网页绑定 `127.0.0.1:8080`。配置已校验，镜像构建和容器联调尚未验证。
+Compose 提供隔离的 MySQL、FastAPI、Nginx/Vue 三个服务。数据库端口只绑定 `127.0.0.1:3307`，网页绑定 `127.0.0.1:8082`。容器后端仍连接 `mysql:3306`，Nginx 仍代理 `backend:8000`。镜像构建和容器联调尚未验证；R1 不启动容器或执行数据库操作。
 
 先配置 `backend/.env` 四个不同密码，并在根目录按顺序执行：
 
@@ -160,9 +173,9 @@ Compose 提供隔离的 MySQL、FastAPI、Nginx/Vue 三个服务。数据库端�
 docker compose --env-file backend/.env up -d mysql
 # 等 MySQL 健康后，通过本机映射端口手动初始化。
 $env:MYSQL_PORT = '3307'
-.\.venv\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo --container-accounts
-.\.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
-.\.venv\Scripts\python.exe database\seed\seed_demo.py --confirm-local-demo
+.\.venv-r1\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo --container-accounts
+.\.venv-r1\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
+.\.venv-r1\Scripts\python.exe database\seed\seed_demo.py --confirm-local-demo
 Remove-Item Env:MYSQL_PORT
 docker compose --env-file backend/.env up -d --build backend frontend
 ```
@@ -188,25 +201,25 @@ docker compose --env-file backend/.env up -d --build backend frontend
 ```powershell
 # 根目录：离线后端与数据脚本测试
 cd backend
-..\.venv\Scripts\python.exe -m pytest -q
+..\.venv-r1\Scripts\python.exe -m pytest -q
 cd ..
 # 仅生成迁移 SQL，绝不连接数据库
-.\.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head --sql
+.\.venv-r1\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head --sql
 cd frontend
 npm run test
 npm run build
 npm run test:e2e
 ```
 
-浏览器测试使用机器上已安装的 Microsoft Edge，自动启动并清理本项目临时服务，要求端口 8000 / 5173 空闲，且项目未配置数据库凭证。`screenshots.spec.ts` 会更新文档截图。若本机没有 Edge，可将 Playwright 的 `channel` 改为自己安装的 Chromium 通道，并准备对应浏览器。
+浏览器测试使用机器上已安装的 Microsoft Edge，常规 Playwright 使用 `.venv-r1` 及 `8002 / 5174`；它会启动或复用本机服务并访问 API，需另行确认测试范围。当前服务已运行，本次提交不执行浏览器测试，也不重复其他已通过检查。`screenshots.spec.ts` 会更新文档截图。若本机没有 Edge，可将 Playwright 的 `channel` 改为自己安装的 Chromium 通道，并准备对应浏览器。
 
 单元/API 测试使用离线测试替身及 SQLite 历史快照验证；浏览器连接真实本地 FastAPI，但未连接真实 MySQL 或 Qwen。历史基础检查见 [第一阶段报告](docs/stage-1-report.md)；第二阶段证据见 [第二阶段报告](docs/stage-2-report.md)，本轮新增及受影响验证见 [第三阶段报告](docs/stage-3-report.md)。
 
-第二阶段独立浏览器Mock：在frontend执行 npx playwright test -c playwright.stage2.config.ts，临时使用5174，所有根/api请求拦截为合成数据，不启动后端；测试端口须空闲。
+第二阶段独立浏览器Mock：在frontend执行 npx playwright test -c playwright.stage2.config.ts，使用5174，所有根/api请求拦截为合成数据，不启动后端；测试端口须空闲，不可与目标开发前端同时运行。R1 本轮不执行浏览器测试。
 
 ## GitHub 展示
 
-上传源码、迁移、脚本、依赖锁文件和截图；排除 `.env`、`.venv`、`node_modules`、构建输出与缓存。建议仓库简介明确注明「Phase 3 bounded Agent / offline verified」，不要将示例截图描述为真实模型验收结果。本次没有初始化远程仓库、push 或部署任何服务。
+上传源码、迁移、脚本、依赖锁文件和截图；排除 `.env`、`.venv`、`.venv-r1`、`node_modules`、运行日志、构建输出与缓存。建议仓库简介明确注明「Phase 3 bounded Agent / offline verified」，不要将示例截图描述为真实模型验收结果。本次仅保存本地 Git，不创建远程仓库、不 push。
 
 
 ## V0.3 多区块报告

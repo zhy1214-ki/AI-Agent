@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=BACKEND_DIR / ".env", extra="ignore", hide_input_in_errors=True)
 
     mysql_host: str = "127.0.0.1"
-    mysql_port: int = Field(default=3306, ge=1, le=65535)
+    mysql_port: int = Field(default=3307, ge=1, le=65535)
     app_db_name: Literal["analyst_app"] = "analyst_app"
     app_db_user: str = "analyst_app_user"
     app_db_password: SecretStr = SecretStr("")
@@ -32,7 +32,7 @@ class Settings(BaseSettings):
     demo_seed_password: SecretStr = SecretStr("")
     mysql_admin_user: str = "root"
     mysql_admin_password: SecretStr = SecretStr("")
-    cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    cors_origins: list[str] = ["http://localhost:5174", "http://127.0.0.1:5174"]
     qwen_model: str = "qwen-plus"
     qwen_api_key: SecretStr = SecretStr("")
     qwen_base_url: str = "https://dashscope.aliyuncs.com/compatible-mode/v1"
