@@ -44,10 +44,10 @@ def bootstrap(settings: Settings, confirmed: bool, container_accounts: bool = Fa
                 exists = connection.execute(text("SELECT COUNT(*) FROM mysql.user WHERE User=:name AND Host=:host"), {"name": user, "host": account_host}).scalar_one()
                 if not exists:
                     connection.exec_driver_sql("CREATE USER %s@%s IDENTIFIED BY %s", (user, account_host, password.get_secret_value()))
-            connection.exec_driver_sql(f"GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON analyst_app.* TO 'analyst_app_user'@'{account_host}'")
+            connection.exec_driver_sql("GRANT SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, INDEX, REFERENCES ON analyst_app.* TO %s@%s", ("analyst_app_user", account_host))
             for table in ("categories", "customers", "products", "orders", "order_items"):
-                connection.exec_driver_sql(f"GRANT SELECT ON analyst_demo.{table} TO 'analyst_reader'@'{account_host}'")
-            connection.exec_driver_sql(f"GRANT SELECT, INSERT ON analyst_demo.* TO 'analyst_seed'@'{account_host}'")
+                connection.exec_driver_sql(f"GRANT SELECT ON analyst_demo.{table} TO %s@%s", ("analyst_reader", account_host))
+            connection.exec_driver_sql("GRANT SELECT, INSERT ON analyst_demo.* TO %s@%s", ("analyst_seed", account_host))
         print("Local databases and dedicated accounts are ready. Next: Alembic upgrade, then seed.")
     finally:
         engine.dispose()
