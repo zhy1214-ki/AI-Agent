@@ -2,7 +2,7 @@
 
 一个以分析报告为中心的轻量级 AI 数据分析助手。目标是通过自然语言查询 MySQL，以图表、指标与文字报告呈现有依据的业务洞察。
 
-**当前源码版本：0.3.0。R5.6 已完成一次固定日期、两个分析区块的真实 Agent 验收：LangGraph → Qwen → SQLGlot → MySQL → Pandas → 图表配置 → 报告持久化全部通过。真实浏览器渲染与交互仍待 R6，不能标记为 V1.0 或所有业务场景验收完成。**
+**当前源码版本：0.3.0。R5.6 固定日期、两个区块的真实 Agent 全链路验收通过；R6-G 已完成同一持久化报告的真实浏览器、响应式、历史恢复及数据源 Schema 验收。结论限于已验收范围，不能标记为 V1.0、所有业务场景或 GitHub 正式发布完成。**
 
 | 阶段 | 当前状态 |
 | --- | --- |
@@ -14,7 +14,8 @@
 | R3 | 迁移至 0002、2610 条模拟数据及统计验收 PASS |
 | R4 | 真实 Qwen Text-to-SQL 与业务语义验收 PASS |
 | R5 | R5.6 单次真实 Agent 全链路验收 PASS |
-| R6 | 真实浏览器与历史报告展示 NOT_VERIFIED；已暂停 |
+| R6 | R6-G 真实浏览器与数据源验收 PASS；三项 UI 问题已修复 |
+| R7 | 未开始；产品展示截图筛选及发布准备待单独授权 |
 
 ## R5 真实 Agent 验收
 
@@ -22,7 +23,15 @@
 
 2026-11-27 的成功任务仅执行一次分析 POST：两次真实 qwen-plus 请求、两次 analyst_reader 业务 SELECT，零自动重试。两个区块均 success，30 天趋势逐日匹配，合计 **295604.00 元**；商品 Top5 ID 为 **2、1、6、3、4**。Pandas、图表配置、报告持久化和请求/历史 GET 恢复均 PASS，详见[完整报告](docs/acceptance/R5/acceptance-report.md)与[完整业务结果](docs/acceptance/R5/business-results.md)。
 
-供应商 usage 为输入 2169、输出 661、合计 2830 Token；标准费用估算 **¥0.0030572**，未核对实际账单。两个区块静态业务语义仍为 `SEMANTIC_NOT_VERIFIED`，经明确授权受控执行后通过实际结果核验，未将静态状态改写为 PASS。Top5 最外层 SQL 缺少 ORDER BY，跨次排序稳定性尚未保证，浏览器真实图表渲染尚未验证，见[已知问题](docs/acceptance/R5/known-issues.md)。本次归档没有新增模型或数据库调用。
+供应商 usage 为输入 2169、输出 661、合计 2830 Token；标准费用估算 **¥0.0030572**，未核对实际账单。两个区块静态业务语义仍为 `SEMANTIC_NOT_VERIFIED`，经明确授权受控执行后通过实际结果核验，未将静态状态改写为 PASS。Top5 最外层 SQL 缺少 ORDER BY，跨次排序稳定性尚未保证，见[已知问题](docs/acceptance/R5/known-issues.md)。R5 当时只验证图表配置，后续 R6-G 已补齐指定报告的真实浏览器渲染。本次归档没有新增模型或数据库调用。
+
+## R6 真实前端验收
+
+[R6 验收文档入口](docs/acceptance/R6/README.md)记录首次 PARTIAL、三项 UI 最小修复、离线与 Mock 证据及最终 R6-G PASS。22 项相关前端离线测试、前端构建、8 项 Mock 浏览器回归和 11 项真实验收条件均通过；这些属于不同验证集合，本次归档复用结果，不重复执行。
+
+真实 Edge 在 **390、768、1440px** 读取同一 R5.6 报告，确认金额格式、原始精度提示、卡片无溢出、手机 SQL 按钮/抽屉及历史加载/恢复文案；**320、375、1024px** 复用 Mock 证据。实际 ECharts Canvas 展示 30 点趋势与 5 项商品排名，总额 **295604.00 元**，名称、金额及本次顺序匹配，见[响应式矩阵](docs/acceptance/R6/responsive-validation.md)及[完整报告](docs/acceptance/R6/acceptance-report.md)。
+
+数据源页面通过真实 `analyst_reader` 只读连接，五张业务表、20 个字段及类型展示通过；非预期浏览器错误为 0。R6-G 的模型调用、业务统计 SELECT、分析 POST 和数据库写入均为 0，仅读取既有应用报告和必要元数据；临时服务及浏览器已关闭。32 张最终截图及审计原件留在受保护、Git 忽略目录，本轮只归档脱敏文档，产品展示截图留待 R7 筛选。已知分包警告、跨次排序和静态语义边界见 [R6 已知问题](docs/acceptance/R6/known-issues.md)。
 
 首页、工作台与报告画廊中的预览明确标为「界面示例」，只用于展示布局，不是模型输出或数据库查询结果。关闭「显示界面示例」后读取历史 API；仅用户主动提交才会生成 request_id 并 POST。刷新页面只查询原请求，不自动重发模型请求，不用固定示例冒充查询结果。
 
@@ -41,12 +50,12 @@
 - 后端：Python 3.11+、FastAPI、Pydantic Settings、SQLAlchemy 2、PyMySQL、Alembic、HTTPX、SQLGlot 28.10.1、LangGraph 1.0.10、Pandas 2.3.3。
 - 前端：Vue 3、TypeScript、Vite、Element Plus、Pinia、Vue Router、Axios、Apache ECharts。
 - 数据库：MySQL 8.0；`analyst_app` 保存应用记录，`analyst_demo` 承载演示业务数据。
-- UI：顶部导航、开放画布、浅色蓝紫主题、卡片报告；支持手机宽度。
+- UI：顶部导航、开放画布、浅色蓝紫主题、卡片报告；六种宽度有 Mock 响应式证据，390/768/1440px 已通过指定真实报告验收。
 - 已实现：四个页面、问题输入与快捷填充、示例图表与动态数量指标、数据表格、SQL 只读抽屉与复制、报告标题搜索、数据库状态检测、授权表结构读取、历史快照读取。
 - 工程基础：统一 API 错误、参数验证、OpenAPI、独立数据库账户初始化、Alembic 初始迁移、90 天相对日期演示数据、自动化测试、可选 Compose 配置。
 - 第二阶段：结构化 Text-to-SQL、AST 表/字段白名单、实际权限核验、只读事务/超时/行数限制、请求幂等及历史快照保存。见 [阶段报告](docs/stage-2-report.md)。
 - 第三阶段：单 StateGraph、最多两条计划查询、Pandas 统计/趋势/TopN、四类可信图表、多区块报告及明确部分失败，见 [第三阶段报告](docs/stage-3-report.md)。
-- 下一阶段：独立授权后的 R6 真实浏览器、历史报告展示与恢复交互验收；复用 R5.6 报告，不自动创建新分析任务。
+- 下一阶段：仅在单独授权后进行 R7 产品展示截图筛选及发布准备；不自动创建新分析任务或上传远程仓库。
 
 ## 架构
 
@@ -224,13 +233,13 @@ npm run test:e2e
 
 浏览器测试使用机器上已安装的 Microsoft Edge，常规 Playwright 使用 `.venv-r1` 及 `8002 / 5174`；它会启动或复用本机服务并访问 API，需另行确认测试范围与当前服务状态。本次文档归档不执行浏览器测试，也不重复其他已通过检查。`screenshots.spec.ts` 会更新文档截图。若本机没有 Edge，可将 Playwright 的 `channel` 改为自己安装的 Chromium 通道，并准备对应浏览器。
 
-单元/API 测试使用离线测试替身及 SQLite 历史快照验证；早期浏览器证据虽连接本地 FastAPI，但未覆盖真实 MySQL/Qwen 报告。历史基础检查见 [第一阶段报告](docs/stage-1-report.md)、[第二阶段报告](docs/stage-2-report.md)及 [第三阶段报告](docs/stage-3-report.md)。后续真实 Agent 证据见 [R5 归档](docs/acceptance/R5/README.md)，真实浏览器显示仍待 R6。
+单元/API 测试使用离线测试替身及 SQLite 历史快照验证；早期浏览器证据虽连接本地 FastAPI，但未覆盖真实 MySQL/Qwen 报告。历史基础检查见 [第一阶段报告](docs/stage-1-report.md)、[第二阶段报告](docs/stage-2-report.md)及 [第三阶段报告](docs/stage-3-report.md)。后续真实 Agent 证据见 [R5 归档](docs/acceptance/R5/README.md)，指定真实报告的浏览器、图表及数据源证据见 [R6 归档](docs/acceptance/R6/README.md)。
 
 第二阶段独立浏览器Mock：在frontend执行 npx playwright test -c playwright.stage2.config.ts，使用5174，所有根/api请求拦截为合成数据，不启动后端；测试端口须空闲，不可与目标开发前端同时运行。R1 本轮不执行浏览器测试。
 
 ## GitHub 展示
 
-可公开范围包括源码、迁移、脚本、依赖锁文件及已审查的文档/示例截图；排除 `.env`、虚拟环境、运行日志、数据库备份、整个 `database/runtime/`、构建输出与缓存。建议仓库简介区分「R5 单次真实 Agent 验收通过」与「R6 真实浏览器待验收」，不要将示例截图描述为真实模型验收结果。本次仅保存本地 Git，不创建远程仓库、不 push。
+可公开范围包括源码、迁移、脚本、依赖锁文件及已审查的文档/示例截图；排除 `.env`、虚拟环境、运行日志、数据库备份、整个 `database/runtime/`、构建输出与缓存。展示时分别说明 R5 单次真实 Agent 验收与 R6 指定报告的真实浏览器验收范围，不将示例截图描述为真实模型结果。正式产品展示截图留待 R7 统一筛选；本次仅创建前端修复与文档两次本地提交，不创建远程仓库、不 push，不宣称 GitHub 正式发布完成。
 
 
 ## V0.3 多区块报告
