@@ -11,3 +11,13 @@
 @media(max-width:760px){.hero:before{inset:-38px 0 40%}.hero-eyebrow{font-size:12px}.suggestion>span:nth-child(2){font-size:13px}.report-card p{font-size:13px}.report-card h3{font-size:15px}.report-card-meta{font-size:11px}.hero-description{font-size:14px}.insight-card p{font-size:14px}}
 @media(max-width:480px){.icon-button.mobile-menu{display:inline-flex}.source-strip-main{min-width:190px}.source-facts{margin-left:46px}.source-strip .secondary-button{margin-left:auto}}
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation-duration:.01ms!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+.metric-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr))}
+.metric-card,.metric-card strong{min-width:0}
+.metric-card>span{overflow-wrap:anywhere}
+.metric-number{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.metric-card strong small{flex-shrink:0}
+.analysis-section>.section-heading{flex-wrap:wrap}
+.analysis-section>.section-heading>div{flex:1 1 256px;min-width:0}
+.analysis-section>.section-heading p,.insight-card p{overflow-wrap:anywhere}
+.analysis-section>.section-heading>.secondary-button{flex-shrink:0;margin-left:auto}
+.insight-card>div:last-child{min-width:0}

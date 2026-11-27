@@ -46,3 +46,24 @@ it('a failed POST is not automatically resubmitted', async () => {
   expect(api.analyze).toHaveBeenCalledTimes(1)
   expect(api.request).toHaveBeenCalledTimes(1)
 })
+
+it('history and existing-request loading labels have no submission side effects', async () => {
+  const { analysisLoadingText } = await import('./analysis')
+  expect(analysisLoadingText('report-id', '')).toBe('正在加载报告')
+  expect(analysisLoadingText('', 'existing-id')).toBe('正在恢复报告')
+  expect(api.analyze).not.toHaveBeenCalled()
+  expect(api.request).not.toHaveBeenCalled()
+})
+
+it('labels a pending explicit submission separately from a later recovery', async () => {
+  let finish!: (value: AnalysisReport) => void
+  vi.mocked(api.analyze).mockReturnValue(new Promise(resolve => { finish = resolve }))
+  const { startAnalysis, analysisLoadingText } = await import('./analysis')
+  const id = startAnalysis('offline fixture')
+  expect(analysisLoadingText('', id)).toBe('正在提交')
+  finish({ status: 'success' } as AnalysisReport)
+  await Promise.resolve()
+  expect(analysisLoadingText('', id)).toBe('正在恢复报告')
+  expect(api.analyze).toHaveBeenCalledTimes(1)
+  expect(api.request).not.toHaveBeenCalled()
+})
