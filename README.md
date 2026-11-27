@@ -2,7 +2,7 @@
 
 一个以分析报告为中心的轻量级 AI 数据分析助手。目标是通过自然语言查询 MySQL，以图表、指标与文字报告呈现有依据的业务洞察。
 
-**当前源码版本：0.3.0，LangGraph 有界分析、Pandas 确定性统计、可信图表及最多两个结果区块已实现并通过离线验证。真实 MySQL/Qwen/端到端仍为 NOT_VERIFIED，不能标记为 V1.0 完成。**
+**当前源码版本：0.3.0。R5.6 已完成一次固定日期、两个分析区块的真实 Agent 验收：LangGraph → Qwen → SQLGlot → MySQL → Pandas → 图表配置 → 报告持久化全部通过。真实浏览器渲染与交互仍待 R6，不能标记为 V1.0 或所有业务场景验收完成。**
 
 | 阶段 | 当前状态 |
 | --- | --- |
@@ -10,8 +10,19 @@
 | V0.2 | CODE_COMPLETE / OFFLINE_PASS |
 | V0.3 | CODE_COMPLETE / OFFLINE_PASS |
 | R1 | 环境隔离与健康联调 PASS |
-| R2 | 真实 MySQL 验收 NOT_VERIFIED |
-| R3—R6 | 真实业务验收 NOT_VERIFIED |
+| R2 | 独立 MySQL、初始化及真实只读查询验收 PASS |
+| R3 | 迁移至 0002、2610 条模拟数据及统计验收 PASS |
+| R4 | 真实 Qwen Text-to-SQL 与业务语义验收 PASS |
+| R5 | R5.6 单次真实 Agent 全链路验收 PASS |
+| R6 | 真实浏览器与历史报告展示 NOT_VERIFIED；已暂停 |
+
+## R5 真实 Agent 验收
+
+[R5 验收文档入口](docs/acceptance/R5/README.md)整理首次失败、观察器修复、金额等价性、两阶段验收策略及最终真实结果，原始运行文件继续留在受保护的 Git 忽略目录。
+
+2026-11-27 的成功任务仅执行一次分析 POST：两次真实 qwen-plus 请求、两次 analyst_reader 业务 SELECT，零自动重试。两个区块均 success，30 天趋势逐日匹配，合计 **295604.00 元**；商品 Top5 ID 为 **2、1、6、3、4**。Pandas、图表配置、报告持久化和请求/历史 GET 恢复均 PASS，详见[完整报告](docs/acceptance/R5/acceptance-report.md)与[完整业务结果](docs/acceptance/R5/business-results.md)。
+
+供应商 usage 为输入 2169、输出 661、合计 2830 Token；标准费用估算 **¥0.0030572**，未核对实际账单。两个区块静态业务语义仍为 `SEMANTIC_NOT_VERIFIED`，经明确授权受控执行后通过实际结果核验，未将静态状态改写为 PASS。Top5 最外层 SQL 缺少 ORDER BY，跨次排序稳定性尚未保证，浏览器真实图表渲染尚未验证，见[已知问题](docs/acceptance/R5/known-issues.md)。本次归档没有新增模型或数据库调用。
 
 首页、工作台与报告画廊中的预览明确标为「界面示例」，只用于展示布局，不是模型输出或数据库查询结果。关闭「显示界面示例」后读取历史 API；仅用户主动提交才会生成 request_id 并 POST。刷新页面只查询原请求，不自动重发模型请求，不用固定示例冒充查询结果。
 
@@ -35,7 +46,7 @@
 - 工程基础：统一 API 错误、参数验证、OpenAPI、独立数据库账户初始化、Alembic 初始迁移、90 天相对日期演示数据、自动化测试、可选 Compose 配置。
 - 第二阶段：结构化 Text-to-SQL、AST 表/字段白名单、实际权限核验、只读事务/超时/行数限制、请求幂等及历史快照保存。见 [阶段报告](docs/stage-2-report.md)。
 - 第三阶段：单 StateGraph、最多两条计划查询、Pandas 统计/趋势/TopN、四类可信图表、多区块报告及明确部分失败，见 [第三阶段报告](docs/stage-3-report.md)。
-- 下一阶段建议：独立授权后的真实 MySQL/Qwen/端到端验收，以及必要的真实进度反馈与交付完善；本轮未执行。
+- 下一阶段：独立授权后的 R6 真实浏览器、历史报告展示与恢复交互验收；复用 R5.6 报告，不自动创建新分析任务。
 
 ## 架构
 
@@ -51,7 +62,7 @@ flowchart LR
 
 当前 /api/analyze 需要 UUID request_id 和 question。数据库主键控制唯一执行权，完成或失败均缓存结果，处理中返回202；过期遗留请求标记 interrupted，不自动重试。历史详情读取保存快照，不重跑 SQL。配置或迁移缺失时安全拒绝。
 
-0002仅新增 analysis_requests，不改旧表；本轮未应用真实迁移。实际执行前须独立确认目标、备份和迁移授权，见 [迁移说明](docs/stage-2-migration.md)。
+0002仅新增 analysis_requests，不改旧表；R3-B 已在独立授权及备份后迁移至 0002。新环境执行前仍须独立确认目标、备份和迁移授权，见 [迁移说明](docs/stage-2-migration.md)；不要因阅读文档重复迁移已有环境。
 
 ## 项目结构
 
@@ -101,7 +112,7 @@ Agent 模块为已实现的有界 StateGraph，不是空目录；未引入多 Ag
 
 **环境隔离 R1 已通过：**本项目使用并行环境 `.venv-r1`，基础解释器为现有 Miniconda 的 CPython 3.13.13，不依赖 RAG-Knowledge。原有 `.venv` 保留，不用于下面的启动命令。68 项锁定依赖、196 项后端离线测试、Vite 5174 与 FastAPI 8002 的健康联调均已通过，见 [R1 报告](docs/environment-isolation-r1.md)。这些结果不代表真实数据库或模型验收通过。
 
-当前工作区已经安装依赖并运行服务，不要重复创建环境或启动服务。下面仅供新克隆且环境不存在时使用；其他机器应将解释器路径替换为独立于其他项目的兼容解释器。本次本地提交不执行这些命令：
+本机环境已安装并验证依赖；服务是否运行应在启动前重新检查，不要根据历史验收记录重复创建环境或启动服务。下面仅供新克隆且环境不存在时使用；其他机器应将解释器路径替换为独立于其他项目的兼容解释器。本次文档归档不执行这些命令：
 
 ```powershell
 $IndependentPython = 'D:\python123\yolov5_common_objects\miniconda3\python.exe'
@@ -125,7 +136,7 @@ npm ci
 npm run dev
 ```
 
-前端地址为 [首页](http://127.0.0.1:5174)，`/api` 代理到 `127.0.0.1:8002`，启用 strictPort；后端提供 [接口文档](http://127.0.0.1:8002/docs) 和 [健康检查](http://127.0.0.1:8002/api/health)。R1-D 的直连与代理健康检查均返回 200、JSON 一致，后端仅执行过一次受控启动。该进程禁用了数据库及 Qwen 凭证，`ai_enabled=false`；本阶段不测试分析接口。
+前端地址为 [首页](http://127.0.0.1:5174)，`/api` 代理到 `127.0.0.1:8002`，启用 strictPort；后端提供 [接口文档](http://127.0.0.1:8002/docs) 和 [健康检查](http://127.0.0.1:8002/api/health)。R1-D 历史直连与代理健康检查均返回 200、JSON 一致，当时启动进程禁用了数据库及 Qwen 凭证，`ai_enabled=false`。后续 R5.6 使用独立验收进程加载实际配置完成分析链路，未重启该服务；这些历史结果不代表服务当前仍在运行。
 
 ## 环境变量
 
@@ -140,13 +151,13 @@ npm run dev
 | `DEMO_SEED_USER` / `DEMO_SEED_PASSWORD` | `analyst_seed`，仅填充脚本使用，演示库 SELECT / INSERT |
 | `MYSQL_ADMIN_USER` / `MYSQL_ADMIN_PASSWORD` | 仅手动初始化脚本使用；API 不使用管理员连接 |
 | `CORS_ORIGINS` | JSON 数组，本地默认 `localhost:5174` / `127.0.0.1:5174`；Compose 使用网页端口 8082 |
-| `QWEN_MODEL` / `QWEN_API_KEY` / `QWEN_BASE_URL` | 第二阶段配置，仅后端使用；本轮真实请求0次 |
+| `QWEN_MODEL` / `QWEN_API_KEY` / `QWEN_BASE_URL` | 仅后端使用；R5.6 单次任务真实请求 2 次，本次文档归档新增 0 次 |
 
 `backend/requirements-dev.lock.txt` 记录本次验证环境的精确依赖版本；`requirements.txt` 是运行依赖范围，`requirements-dev.txt` 是开发依赖入口。前端通过 `package-lock.json` 固定依赖。
 
 ## 初始化独立的本机 MySQL
 
-**以下是手动步骤，本次开发没有执行真实数据库写入。** 先确认目标 MySQL 是专用本机测试实例；已有同名数据库若无本项目标记，脚本会拒绝接管。不要将业务库改名或手工加标记以绕过检查。
+**以下是新环境的手动步骤。R2/R3 已在独立授权下完成本机测试实例初始化、迁移和填充，已有环境不要重复执行。** 先确认目标 MySQL 是专用本机测试实例；已有同名数据库若无本项目标记，脚本会拒绝接管。不要将业务库改名或手工加标记以绕过检查。
 
 在 `backend/.env` 填入管理员及三个专用账户的**四个不同密码**。新建专用账户名保留示例默认值。确认目标后，从根目录执行：
 
@@ -165,7 +176,7 @@ npm run dev
 
 ## 可选 Docker Compose
 
-Compose 提供隔离的 MySQL、FastAPI、Nginx/Vue 三个服务。数据库端口只绑定 `127.0.0.1:3307`，网页绑定 `127.0.0.1:8082`。容器后端仍连接 `mysql:3306`，Nginx 仍代理 `backend:8000`。镜像构建和容器联调尚未验证；R1 不启动容器或执行数据库操作。
+Compose 提供隔离的 MySQL、FastAPI、Nginx/Vue 三个服务。数据库端口只绑定 `127.0.0.1:3307`，网页绑定 `127.0.0.1:8082`。容器后端仍连接 `mysql:3306`，Nginx 仍代理 `backend:8000`。独立 MySQL 容器已通过 R2 验收；backend/frontend 的完整 Compose 构建与容器联调仍未验证。R1 当时未启动容器，本次文档归档也不操作 Docker。
 
 先配置 `backend/.env` 四个不同密码，并在根目录按顺序执行：
 
@@ -211,15 +222,15 @@ npm run build
 npm run test:e2e
 ```
 
-浏览器测试使用机器上已安装的 Microsoft Edge，常规 Playwright 使用 `.venv-r1` 及 `8002 / 5174`；它会启动或复用本机服务并访问 API，需另行确认测试范围。当前服务已运行，本次提交不执行浏览器测试，也不重复其他已通过检查。`screenshots.spec.ts` 会更新文档截图。若本机没有 Edge，可将 Playwright 的 `channel` 改为自己安装的 Chromium 通道，并准备对应浏览器。
+浏览器测试使用机器上已安装的 Microsoft Edge，常规 Playwright 使用 `.venv-r1` 及 `8002 / 5174`；它会启动或复用本机服务并访问 API，需另行确认测试范围与当前服务状态。本次文档归档不执行浏览器测试，也不重复其他已通过检查。`screenshots.spec.ts` 会更新文档截图。若本机没有 Edge，可将 Playwright 的 `channel` 改为自己安装的 Chromium 通道，并准备对应浏览器。
 
-单元/API 测试使用离线测试替身及 SQLite 历史快照验证；浏览器连接真实本地 FastAPI，但未连接真实 MySQL 或 Qwen。历史基础检查见 [第一阶段报告](docs/stage-1-report.md)；第二阶段证据见 [第二阶段报告](docs/stage-2-report.md)，本轮新增及受影响验证见 [第三阶段报告](docs/stage-3-report.md)。
+单元/API 测试使用离线测试替身及 SQLite 历史快照验证；早期浏览器证据虽连接本地 FastAPI，但未覆盖真实 MySQL/Qwen 报告。历史基础检查见 [第一阶段报告](docs/stage-1-report.md)、[第二阶段报告](docs/stage-2-report.md)及 [第三阶段报告](docs/stage-3-report.md)。后续真实 Agent 证据见 [R5 归档](docs/acceptance/R5/README.md)，真实浏览器显示仍待 R6。
 
 第二阶段独立浏览器Mock：在frontend执行 npx playwright test -c playwright.stage2.config.ts，使用5174，所有根/api请求拦截为合成数据，不启动后端；测试端口须空闲，不可与目标开发前端同时运行。R1 本轮不执行浏览器测试。
 
 ## GitHub 展示
 
-上传源码、迁移、脚本、依赖锁文件和截图；排除 `.env`、`.venv`、`.venv-r1`、`node_modules`、运行日志、构建输出与缓存。建议仓库简介明确注明「Phase 3 bounded Agent / offline verified」，不要将示例截图描述为真实模型验收结果。本次仅保存本地 Git，不创建远程仓库、不 push。
+可公开范围包括源码、迁移、脚本、依赖锁文件及已审查的文档/示例截图；排除 `.env`、虚拟环境、运行日志、数据库备份、整个 `database/runtime/`、构建输出与缓存。建议仓库简介区分「R5 单次真实 Agent 验收通过」与「R6 真实浏览器待验收」，不要将示例截图描述为真实模型验收结果。本次仅保存本地 Git，不创建远程仓库、不 push。
 
 
 ## V0.3 多区块报告
@@ -231,13 +242,13 @@ npm run test:e2e
 新增analysis_sections、is_complete、planned_queries、completed_queries、agent_steps、
 tool_counts和error.stage；原平铺结果映射首个成功区块，旧单结果客户端继续工作。
 部分失败status=partial/is_complete=false，保留成功区块，错误阶段明确且不重试。
-历史JSON保存全部区块，不需要新增迁移，0002仍须在独立授权后方可应用。
+历史JSON保存全部区块，不需要新增迁移；已有本机实例在 R3-B 获独立授权后应用了 0002，新环境仍需单独授权。
 
 Pandas只处理受限查询结果，缺失值不补零、不补造日期。指标及摘要由确定性计算得到；
 模型不生成指标、Python或JavaScript。金额表格保留十进制字符串。
 图表只允许受字段验证的line/bar/pie/donut，过多点、精度不适合、标签重复等退化表格。
 LangGraph不使用外部checkpoint服务，并在执行上下文禁用远程追踪，不变更全局环境。
 
-本轮：新增及受影响后端98例PASS、前端图表9例PASS、浏览器Mock6场景PASS、类型/构建PASS。
-这些不是实际MySQL或Qwen验收。测试执行记录见第三阶段报告，未执行部署或Git提交。
+V0.3 历史验证：新增及受影响后端98例PASS、前端图表9例PASS、浏览器Mock6场景PASS、类型/构建PASS。
+这些历史离线/Mock结果不等于真实MySQL或Qwen验收。测试记录见第三阶段报告；后续 R5.6 的真实验证单独见 R5 归档，不能混为同一批测试。
 第三阶段浏览器命令：npx playwright test -c playwright.stage3.config.ts；仅使用临时Vite及API拦截。
