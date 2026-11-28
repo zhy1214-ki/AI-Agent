@@ -1,5 +1,7 @@
 # 第三阶段 LangGraph Agent 与智能数据分析报告
 
+> 历史记录：本页的 REAL_MYSQL/REAL_QWEN/E2E 未验证属于当时的离线阶段状态。后续 R5/R6 真实验收见[验收总结](testing-acceptance.md)，当前工作流设计见[专题](agent-workflow.md)；下文记录不改写。
+
 日期：2026-11-21（Asia/Hong_Kong）。源码版本V0.3，基线Commit a043399577e221ba420c7b454739b43c23391f5d。
 状态：CODE_COMPLETE / OFFLINE_PASS / REAL_MYSQL_NOT_VERIFIED / REAL_QWEN_NOT_VERIFIED / E2E_NOT_VERIFIED。
 本轮不提交Git，不执行真实Qwen/MySQL调用，不应用迁移，不修改账户权限或重启既有服务。

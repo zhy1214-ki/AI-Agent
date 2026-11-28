@@ -1,263 +1,232 @@
 # AI Data Analyst
 
-一个以分析报告为中心的轻量级 AI 数据分析助手。目标是通过自然语言查询 MySQL，以图表、指标与文字报告呈现有依据的业务洞察。
+**基于 LangGraph 与 Text-to-SQL 的智能数据库分析助手。**
 
-**当前源码版本：0.3.0。R5.6 固定日期、两个区块的真实 Agent 全链路验收通过；R6-G 已完成同一持久化报告的真实浏览器、响应式、历史恢复及数据源 Schema 验收。结论限于已验收范围，不能标记为 V1.0、所有业务场景或 GitHub 正式发布完成。**
+用自然语言提出业务问题，让 Qwen 生成结构化 SQL，经安全校验与专用只读账户执行，再用 Pandas、图表和可恢复的历史报告呈现结果。面向本地演示与开发，当前版本 **0.3.0**。
 
-| 阶段 | 当前状态 |
+`Vue 3 · TypeScript`　`Python · FastAPI · LangGraph`　`Qwen · MySQL 8.0`
+
+[快速开始](#快速开始) · [完整文档](docs/README.md) · [真实验收](#真实验收) · [已知限制](#已知限制)
+
+![AI Data Analyst真实多区块分析报告，业务数据为合成演示数据](docs/assets/screenshots/analysis.png)
+
+*真实浏览器中的已保存报告：30 天销售趋势、商品 Top5 与统计指标。所有业务数据均为合成演示数据，不是真实客户数据；不是 Mock API 或本轮重新生成的结果。*
+
+## 核心功能
+
+| 能力 | 已实现的行为 |
 | --- | --- |
-| V0.1 | 已完成 |
-| V0.2 | CODE_COMPLETE / OFFLINE_PASS |
-| V0.3 | CODE_COMPLETE / OFFLINE_PASS |
-| R1 | 环境隔离与健康联调 PASS |
-| R2 | 独立 MySQL、初始化及真实只读查询验收 PASS |
-| R3 | 迁移至 0002、2610 条模拟数据及统计验收 PASS |
-| R4 | 真实 Qwen Text-to-SQL 与业务语义验收 PASS |
-| R5 | R5.6 单次真实 Agent 全链路验收 PASS |
-| R6 | R6-G 真实浏览器与数据源验收 PASS；三项 UI 问题已修复 |
-| R7 | 未开始；产品展示截图筛选及发布准备待单独授权 |
+| 自然语言查询 | Qwen 结合授权 Schema 与问题生成候选 SQL，后端严格校验 SQLProposal 结构，提示词明确对象、日期与过滤要求 |
+| SQL 安全执行 | SQLGlot MySQL AST、表/字段白名单及运行时权限核验，通过后执行重新生成的只读 SQL |
+| LangGraph 分析 | 单 Agent、单 StateGraph，规则规划最多两个区块，每区块最多一次模型请求与一次业务查询 |
+| 确定性统计 | Pandas 与 Decimal 处理受限结果集，计算合计、均值、趋势与排名摘要 |
+| 图表与多区块报告 | 成功区块包含 SQL、统计指标与数据表；按结果生成 ECharts line/bar/pie/donut，无法成图时回退表格 |
+| 数据源与 Schema | 检测预配置 MySQL，展示五张授权业务表及字段结构，不提供任意连接编辑保存 |
+| 历史与请求恢复 | request_id 持久化幂等、完整报告快照、刷新与原请求 GET 恢复，不自动重新分析 |
 
-## R5 真实 Agent 验收
+## 产品界面
 
-[R5 验收文档入口](docs/acceptance/R5/README.md)整理首次失败、观察器修复、金额等价性、两阶段验收策略及最终真实结果，原始运行文件继续留在受保护的 Git 忽略目录。
+本页六张图均来自真实浏览器，沿用同一 AI Data Studio 主题；业务结果是合成演示数据。点击配图可查看原图，来源、尺寸与裁剪记录见[截图说明](docs/assets/screenshots/README.md)。
 
-2026-11-27 的成功任务仅执行一次分析 POST：两次真实 qwen-plus 请求、两次 analyst_reader 业务 SELECT，零自动重试。两个区块均 success，30 天趋势逐日匹配，合计 **295604.00 元**；商品 Top5 ID 为 **2、1、6、3、4**。Pandas、图表配置、报告持久化和请求/历史 GET 恢复均 PASS，详见[完整报告](docs/acceptance/R5/acceptance-report.md)与[完整业务结果](docs/acceptance/R5/business-results.md)。
+### AI 探索入口
 
-供应商 usage 为输入 2169、输出 661、合计 2830 Token；标准费用估算 **¥0.0030572**，未核对实际账单。两个区块静态业务语义仍为 `SEMANTIC_NOT_VERIFIED`，经明确授权受控执行后通过实际结果核验，未将静态状态改写为 PASS。Top5 最外层 SQL 缺少 ORDER BY，跨次排序稳定性尚未保证，见[已知问题](docs/acceptance/R5/known-issues.md)。R5 当时只验证图表配置，后续 R6-G 已补齐指定报告的真实浏览器渲染。本次归档没有新增模型或数据库调用。
+![当前AI探索首页，卡片读取既有合成演示报告](docs/assets/screenshots/overview.png)
 
-## R6 真实前端验收
+自然语言输入、快捷问题、最近报告与只读数据源状态，集中在一个入口。
 
-[R6 验收文档入口](docs/acceptance/R6/README.md)记录首次 PARTIAL、三项 UI 最小修复、离线与 Mock 证据及最终 R6-G PASS。22 项相关前端离线测试、前端构建、8 项 Mock 浏览器回归和 11 项真实验收条件均通过；这些属于不同验证集合，本次归档复用结果，不重复执行。
+### SQL 可核查，报告可回看
 
-真实 Edge 在 **390、768、1440px** 读取同一 R5.6 报告，确认金额格式、原始精度提示、卡片无溢出、手机 SQL 按钮/抽屉及历史加载/恢复文案；**320、375、1024px** 复用 Mock 证据。实际 ECharts Canvas 展示 30 点趋势与 5 项商品排名，总额 **295604.00 元**，名称、金额及本次顺序匹配，见[响应式矩阵](docs/acceptance/R6/responsive-validation.md)及[完整报告](docs/acceptance/R6/acceptance-report.md)。
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <strong>SQL 详情</strong>
+      <p>查看既有 SQL、执行状态与返回行数，不触发重新执行。</p>
+      <a href="docs/assets/screenshots/sql-details.png"><img src="docs/assets/screenshots/sql-details.png" width="100%" alt="合成演示报告的只读SQL详情"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong>历史报告</strong>
+      <p>从已保存的分析快照继续探索，刷新不重发分析任务。</p>
+      <a href="docs/assets/screenshots/history.png"><img src="docs/assets/screenshots/history.png" width="100%" alt="真实历史报告画廊，业务数据为合成演示数据"></a>
+    </td>
+  </tr>
+</table>
 
-数据源页面通过真实 `analyst_reader` 只读连接，五张业务表、20 个字段及类型展示通过；非预期浏览器错误为 0。R6-G 的模型调用、业务统计 SELECT、分析 POST 和数据库写入均为 0，仅读取既有应用报告和必要元数据；临时服务及浏览器已关闭。32 张最终截图及审计原件留在受保护、Git 忽略目录，本轮只归档脱敏文档，产品展示截图留待 R7 筛选。已知分包警告、跨次排序和静态语义边界见 [R6 已知问题](docs/acceptance/R6/known-issues.md)。
+### 数据源与结构一目了然
 
-首页、工作台与报告画廊中的预览明确标为「界面示例」，只用于展示布局，不是模型输出或数据库查询结果。关闭「显示界面示例」后读取历史 API；仅用户主动提交才会生成 request_id 并 POST。刷新页面只查询原请求，不自动重发模型请求，不用固定示例冒充查询结果。
+<table width="100%">
+  <tr>
+    <td width="50%" valign="top">
+      <strong>数据源</strong>
+      <p>真实连接状态、授权表清单与预配置只读访问模式。</p>
+      <a href="docs/assets/screenshots/datasource.png"><img src="docs/assets/screenshots/datasource.png" width="100%" alt="真实MySQL演示数据源及五张授权表"></a>
+    </td>
+    <td width="50%" valign="top">
+      <strong>Schema</strong>
+      <p>查看字段名、类型、可空属性及业务说明。</p>
+      <a href="docs/assets/screenshots/schema.png"><img src="docs/assets/screenshots/schema.png" width="100%" alt="真实orders表结构抽屉"></a>
+    </td>
+  </tr>
+</table>
 
-## 页面预览
-
-![探索首页，报告卡片均为界面示例](docs/screenshots/home.png)
-
-| 分析工作台（示例） | 数据源中心（示例结构） |
-| --- | --- |
-| ![工作台](docs/screenshots/analysis.png) | ![数据源](docs/screenshots/datasource.png) |
-
-其他截图：[历史报告](docs/screenshots/history.png)、[手机首页](docs/screenshots/home-mobile.png)。截图由本地 Edge / Playwright 生成，展示数据全部有示例标识。
-
-## 技术栈与当前功能
-
-- 后端：Python 3.11+、FastAPI、Pydantic Settings、SQLAlchemy 2、PyMySQL、Alembic、HTTPX、SQLGlot 28.10.1、LangGraph 1.0.10、Pandas 2.3.3。
-- 前端：Vue 3、TypeScript、Vite、Element Plus、Pinia、Vue Router、Axios、Apache ECharts。
-- 数据库：MySQL 8.0；`analyst_app` 保存应用记录，`analyst_demo` 承载演示业务数据。
-- UI：顶部导航、开放画布、浅色蓝紫主题、卡片报告；六种宽度有 Mock 响应式证据，390/768/1440px 已通过指定真实报告验收。
-- 已实现：四个页面、问题输入与快捷填充、示例图表与动态数量指标、数据表格、SQL 只读抽屉与复制、报告标题搜索、数据库状态检测、授权表结构读取、历史快照读取。
-- 工程基础：统一 API 错误、参数验证、OpenAPI、独立数据库账户初始化、Alembic 初始迁移、90 天相对日期演示数据、自动化测试、可选 Compose 配置。
-- 第二阶段：结构化 Text-to-SQL、AST 表/字段白名单、实际权限核验、只读事务/超时/行数限制、请求幂等及历史快照保存。见 [阶段报告](docs/stage-2-report.md)。
-- 第三阶段：单 StateGraph、最多两条计划查询、Pandas 统计/趋势/TopN、四类可信图表、多区块报告及明确部分失败，见 [第三阶段报告](docs/stage-3-report.md)。
-- 下一阶段：仅在单独授权后进行 R7 产品展示截图筛选及发布准备；不自动创建新分析任务或上传远程仓库。
-
-## 架构
+## 系统架构
 
 ```mermaid
 flowchart LR
-  UI[Vue 3 四页面] -->|/api| API[FastAPI]
-  API -->|应用独立账户| APP[(analyst_app)]
-  API -->|只读账户，授权结构读取| DEMO[(analyst_demo)]
-  PREVIEW[明确标注的 UI fixtures] --> UI
-  ADMIN[手动确认的本机初始化脚本] --> APP
-  ADMIN --> DEMO
+  UI["Vue 3 / TypeScript"] --> API["FastAPI"]
+  API --> Service["AnalysisService"]
+  Service -->|幂等与历史| APP[("analyst_app")]
+  Service -->|运行工作流| Graph["LangGraph"]
+  Graph -->|生成候选 SQL| Qwen["Qwen Text-to-SQL"]
+  Graph -->|安全校验与查询| Guard["SQLGlot / reader 执行器"]
+  Guard -->|只读访问| DEMO[("analyst_demo")]
+  Graph -->|分析查询结果| Data["Pandas / Decimal"]
+  Graph -->|构建报告| Report["确定性摘要 / ChartSpec"]
+  Data -->|统计结果| Report
+  Graph -->|报告返回| Service
+  Service -->|响应| API
+  API -->|报告 JSON| UI
+  UI --> Charts["ECharts Canvas"]
 ```
 
-当前 /api/analyze 需要 UUID request_id 和 question。数据库主键控制唯一执行权，完成或失败均缓存结果，处理中返回202；过期遗留请求标记 interrupted，不自动重试。历史详情读取保存快照，不重跑 SQL。配置或迁移缺失时安全拒绝。
+这是模块关系示意，不是严格的运行时调用时序。Graph 协调各工具；权限预检先于模型请求，执行连接还会复核权限、结构和 AST。应用库负责幂等及历史，演示库供 reader 查询，图表在浏览器渲染。详见[系统架构](docs/architecture.md)、[数据库 ER](docs/database-design.md)及[请求恢复时序](docs/api.md)。
 
-0002仅新增 analysis_requests，不改旧表；R3-B 已在独立授权及备份后迁移至 0002。新环境执行前仍须独立确认目标、备份和迁移授权，见 [迁移说明](docs/stage-2-migration.md)；不要因阅读文档重复迁移已有环境。
+## Agent 工作流
 
-## 项目结构
-
-```text
-backend/
-  app/
-    api/routes.py              # /api 路由
-    core/                     # 环境变量与业务错误
-    db/connection.py          # 分角色连接，短连接超时
-    models/records.py         # 会话与分析记录模型
-    schemas/api.py            # 前后端响应契约
-    services/database.py      # 真实连接检测、授权结构读取
-    services/qwen.py          # 单次结构化 Text-to-SQL
-    services/sql_safety.py    # SQLGlot MySQL AST 白名单
-    services/query.py         # 权限核验与受控只读查询
-    services/analysis.py      # 持久化幂等与历史保存
-    agent/workflow.py         # 最多两个查询的 StateGraph
-    services/data_analysis.py # 受限 Pandas 与确定性统计
-    services/charts.py        # 可信图表类型及字段绑定
-    main.py                   # FastAPI 与统一异常处理
-  alembic/                    # 应用库初始迁移
-  tests/                      # API、数据一致性、写入边界测试
-  requirements*.txt
-  .env.example
-frontend/
-  src/
-    api/  assets/  components/  data/  router/  stores/
-    types/  utils/  views/
-  e2e/                        # 浏览器交互、响应式验证与截图
-  package.json / package-lock.json
-database/
-  init/                       # 本机隔离建库、账户与业务表
-  seed/                       # 非覆盖式演示数据填充
-  local_db.py                 # 初始化/填充共享目标检查
-docs/
-  windows-setup.md
-  stage-1-report.md
-  screenshots/
-docker-compose.yml
+```mermaid
+flowchart TD
+  Start["START"] --> Plan["plan：规则规划"]
+  Plan -->|成功| Schema["schema：授权结构"]
+  Schema -->|成功| Generate["generate_sql：Qwen"]
+  Generate -->|成功| Validate["validate_sql：SQLGlot"]
+  Validate -->|成功| Execute["execute_query：只读查询"]
+  Execute -->|成功| Analyze["analyze_data：Pandas"]
+  Analyze -->|成功| Chart["build_chart：可信图表"]
+  Chart -->|成功| More{"还有计划区块且无错误？"}
+  More -->|是| Generate
+  More -->|否| Summarize["summarize：确定性汇总"]
+  Plan -->|失败| Summarize
+  Schema -->|失败| Summarize
+  Generate -->|失败| Summarize
+  Validate -->|失败| Summarize
+  Execute -->|失败| Summarize
+  Analyze -->|失败| Summarize
+  Chart -->|失败| Summarize
+  Summarize --> End["END"]
 ```
 
-Agent 模块为已实现的有界 StateGraph，不是空目录；未引入多 Agent、MCP 或工作流编辑器。
+最多两个计划区块、两次模型请求和两次业务 SELECT，最多 16 条节点记录；权限及 Schema 元数据读取另计。回边处理下一计划区块，不是失败重试。规划与汇总不额外调用模型，错误后保留成功区块并明确 partial/failed。持久化由图外的 AnalysisService 完成，不使用外部 checkpoint 或后台自动重放。详见[工作流设计](docs/agent-workflow.md)。
 
-## Windows 快速启动：不需要数据库也能看界面
+## 工程亮点
 
-需要 Node.js 22.12+。源码要求 Python 3.11+，当前精确锁文件中的 NumPy 2.5.5 要求 Python 3.12+；R1 已使用独立 CPython 3.13.13 x64 验证全部锁定依赖。详细步骤见 [Windows 本地运行说明](docs/windows-setup.md)。
+- **账户与数据隔离**：reader 仅获五张业务表的逐表 SELECT 权限，app 在应用库保存请求与报告；seed、admin 仅用于显式运行的独立数据库脚本。
+- **多层 SQL 门禁**：AST 与字段来源校验、严格 SHOW GRANTS/角色核验、同连接只读事务；失败不回退管理员，不自动修改权限或修复 SQL。
+- **有界资源**：默认查询超时 3000ms、最多 200 行、结果字符数阈值 200000；这是执行限制，不是性能承诺。
+- **可恢复的持久化幂等**：数据库主键预留唯一执行权并缓存终态，success/partial 的报告与必要会话在同一事务保存；failed/interrupted 不新增历史报告。响应丢失先 GET 原 ID，不自动重复付费。过期状态 GET 可能将 processing 更新为 interrupted，并不继续执行。
+- **可信展示契约**：Pandas/Decimal 统计与确定性摘要；ChartSpec 绑定真实结果字段，不执行模型生成的 Python、JavaScript 或任意 ECharts 代码。
 
-**环境隔离 R1 已通过：**本项目使用并行环境 `.venv-r1`，基础解释器为现有 Miniconda 的 CPython 3.13.13，不依赖 RAG-Knowledge。原有 `.venv` 保留，不用于下面的启动命令。68 项锁定依赖、196 项后端离线测试、Vite 5174 与 FastAPI 8002 的健康联调均已通过，见 [R1 报告](docs/environment-isolation-r1.md)。这些结果不代表真实数据库或模型验收通过。
+详细实现见 [SQL 安全机制](docs/sql-safety.md)与 [API 契约](docs/api.md)。
 
-本机环境已安装并验证依赖；服务是否运行应在启动前重新检查，不要根据历史验收记录重复创建环境或启动服务。下面仅供新克隆且环境不存在时使用；其他机器应将解释器路径替换为独立于其他项目的兼容解释器。本次文档归档不执行这些命令：
+## 真实验收
+
+| 证据类型 | 已有结果 | 归档 |
+| --- | --- | --- |
+| R5.6 真实 Agent | 固定任务 success，两个区块；2 次真实 Qwen、2 次 MySQL 业务 SELECT，Pandas、报告持久化及 GET 恢复通过 | [R5](docs/acceptance/R5/README.md) |
+| R6-G 真实浏览器 | 11 项验收条件通过；390/768/1440px 真实报告、ECharts Canvas、五表20字段、SQL抽屉与历史恢复 | [R6](docs/acceptance/R6/README.md) |
+| R6-F 离线 | 22 项相关前端测试及构建通过 | [修复与回归](docs/acceptance/R6/ui-fixes.md) |
+| R6-F Mock 浏览器 | 8 项通过；合成 API 的六种视口及两项加载文案，不等于真实数据库联调 | [响应式矩阵](docs/acceptance/R6/responsive-validation.md) |
+
+真实参考区间为 **2026-10-24 至 2026-11-22**，仅统计 paid/completed：30 天销售额合计 **295604.00 元**，商品 Top5 ID 为 **2、1、6、3、4**。[完整业务对照](docs/acceptance/R5/business-results.md)保留逐日及商品金额；[模型用量](docs/acceptance/R5/model-usage.md)记录供应商 usage 与当时估算。
+
+不同阶段测试集可能重叠，不累加为独立测试总数。以上是指定任务及演示数据的证据，不代表所有业务场景、新环境部署或正式发布已完成。本次 README 整理没有新增模型、数据库或浏览器操作。
+
+## 快速开始
+
+需要兼容的 **Python 3.12+、Node.js 22.12+**；真实分析另需 **MySQL 8.0 与 Qwen Key**。已有独立 Python 3.13.13 环境通过验收。先阅读[安装与部署指南](docs/windows-setup.md)，已有环境应复用，不覆盖或重复初始化。以下仅为人工操作示例，本轮未执行。
+
+仅首次安装，在项目根目录选择独立解释器：
 
 ```powershell
-$IndependentPython = 'D:\python123\yolov5_common_objects\miniconda3\python.exe'
-if (Test-Path -LiteralPath '.venv-r1') { throw '.venv-r1 already exists; do not overwrite' }
-& $IndependentPython -m venv .venv-r1
+if (Test-Path -LiteralPath '.venv-r1') { throw '已有环境请先核对并复用' }
+& '<独立Python可执行文件路径>' -m venv .venv-r1
 .\.venv-r1\Scripts\python.exe -m pip install -r backend\requirements-dev.lock.txt
 if (-not (Test-Path -LiteralPath 'backend\.env')) { Copy-Item backend\.env.example backend\.env }
-cd frontend
+Push-Location frontend
 npm ci
+Pop-Location
 ```
 
-仅在本项目后端未运行且已授权启动时，在根目录执行：
+`backend/.env` 配置摘要如下，其余保持模板并按指南核对。所有凭证值均为占位符，不可直接使用；真实初始化还需 MYSQL_ADMIN_PASSWORD、DEMO_SEED_PASSWORD，管理员、app、reader、seed 四个密码必须互不相同。建库、迁移及填充分别确认，不对已有实例盲目重跑。
+
+```dotenv
+MYSQL_HOST=127.0.0.1
+MYSQL_PORT=3307
+APP_DB_PASSWORD="<APP_PASSWORD>"
+DEMO_DB_PASSWORD="<READER_PASSWORD>"
+QWEN_MODEL=qwen-plus
+QWEN_API_KEY="<QWEN_API_KEY>"
+```
+
+模板固定应用库 analyst_app、演示库 analyst_demo，使用 analyst_app_user 和 analyst_reader。只看界面示例可不配置数据库和 Key；真实分析需先完成[数据库准备](docs/windows-setup.md)与[应用迁移](docs/stage-2-migration.md)。
+
+依赖和配置就绪、端口空闲时，在根目录启动后端：
 
 ```powershell
 .\.venv-r1\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8002
 ```
 
-仅在前端未运行且已授权启动时，在 `frontend` 执行：
+另一个终端从项目根目录进入前端：
 
 ```powershell
+cd frontend
 npm run dev
 ```
 
-前端地址为 [首页](http://127.0.0.1:5174)，`/api` 代理到 `127.0.0.1:8002`，启用 strictPort；后端提供 [接口文档](http://127.0.0.1:8002/docs) 和 [健康检查](http://127.0.0.1:8002/api/health)。R1-D 历史直连与代理健康检查均返回 200、JSON 一致，当时启动进程禁用了数据库及 Qwen 凭证，`ai_enabled=false`。后续 R5.6 使用独立验收进程加载实际配置完成分析链路，未重启该服务；这些历史结果不代表服务当前仍在运行。
+| 服务 | 开发 / 宿主机入口 | Compose 内部 |
+| --- | --- | --- |
+| 网页 | 开发 http://127.0.0.1:5174；容器网页 http://127.0.0.1:8082 | frontend:80 |
+| FastAPI | 开发 http://127.0.0.1:8002，接口文档为 /docs | backend:8000，不发布宿主机端口 |
+| MySQL | 127.0.0.1:3307 | mysql:3306 |
 
-## 环境变量
+Vite 使用 strictPort，/api 代理到 8002；CORS 名称及容器配置见[环境模板](backend/.env.example)和[部署指南](docs/windows-setup.md)。完整 Compose 应用镜像联调仍未验证，不把本机启动结果当作容器部署通过。
 
-后端始终从 `backend/.env` 加载配置；系统环境变量优先。文件已加入 `.gitignore`，不要上传真实凭证。
+## 技术栈与目录
 
-| 变量 | 用途 |
+| 层 | 技术 |
 | --- | --- |
-| `MYSQL_HOST` / `MYSQL_PORT` | 本机测试默认 `127.0.0.1:3307`；容器内由 Compose 明确覆盖为 `mysql:3306`；不使用已有宿主机 3306 实例 |
-| `APP_DB_NAME` / `DEMO_DB_NAME` | 固定 `analyst_app` / `analyst_demo`，防止误用其他库 |
-| `APP_DB_USER` / `APP_DB_PASSWORD` | 独立应用账户，应用库读写及向上迁移 |
-| `DEMO_DB_USER` / `DEMO_DB_PASSWORD` | `analyst_reader`，只授予五张演示业务表的 SELECT |
-| `DEMO_SEED_USER` / `DEMO_SEED_PASSWORD` | `analyst_seed`，仅填充脚本使用，演示库 SELECT / INSERT |
-| `MYSQL_ADMIN_USER` / `MYSQL_ADMIN_PASSWORD` | 仅手动初始化脚本使用；API 不使用管理员连接 |
-| `CORS_ORIGINS` | JSON 数组，本地默认 `localhost:5174` / `127.0.0.1:5174`；Compose 使用网页端口 8082 |
-| `QWEN_MODEL` / `QWEN_API_KEY` / `QWEN_BASE_URL` | 仅后端使用；R5.6 单次任务真实请求 2 次，本次文档归档新增 0 次 |
+| 前端 | Vue 3、TypeScript、Vite、Element Plus、Pinia、Vue Router、Axios、ECharts |
+| 服务与 Agent | Python、FastAPI、Pydantic Settings、HTTPX、LangGraph 1.0.10、Qwen |
+| 查询与存储 | SQLGlot 28.10.1、SQLAlchemy 2、PyMySQL、MySQL 8.0、Alembic |
+| 统计 | Pandas 2.3.3、Decimal |
 
-`backend/requirements-dev.lock.txt` 记录本次验证环境的精确依赖版本；`requirements.txt` 是运行依赖范围，`requirements-dev.txt` 是开发依赖入口。前端通过 `package-lock.json` 固定依赖。
-
-## 初始化独立的本机 MySQL
-
-**以下是新环境的手动步骤。R2/R3 已在独立授权下完成本机测试实例初始化、迁移和填充，已有环境不要重复执行。** 先确认目标 MySQL 是专用本机测试实例；已有同名数据库若无本项目标记，脚本会拒绝接管。不要将业务库改名或手工加标记以绕过检查。
-
-在 `backend/.env` 填入管理员及三个专用账户的**四个不同密码**。新建专用账户名保留示例默认值。确认目标后，从根目录执行：
-
-```powershell
-.\.venv-r1\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo
-.\.venv-r1\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
-.\.venv-r1\Scripts\python.exe database\seed\seed_demo.py --confirm-local-demo
+```text
+backend/      # FastAPI、StateGraph、SQL安全、统计、持久化及迁移
+frontend/     # Vue页面、图表、数据表与SQL抽屉
+database/     # 初始化与模拟数据脚本
+docs/         # 正式设计、部署、用户指南及R5/R6验收归档
 ```
 
-- 初始化只建缺失表，不删除数据，不重置已有账户密码；MySQL DDL 不可事务回滚，遇到中途失败应检查已创建的对象再重跑。
-- 填充仅在五张业务表全部为空时执行一个事务。已有任意业务数据则退出，不清空、不覆盖、不重复追加。
-- 数据相对首次填充当天生成，包含当天在内的 90 个日期、四个类别、80 名模拟客户和不同状态订单。订单金额严格等于明细 `quantity × unit_price` 之和。
-- 有效销售口径为 `status IN ('paid','completed')`；取消和待支付订单不计入销售额。金额单位人民币元。
-- 重复执行不会刷新历史种子日期；需要新的演示数据周期时，应先单独确认新环境或数据重置方案。
-- `_analyst_project` 是初始化目标标记，不向只读账户授权，也不通过结构 API 暴露。
+依赖以 Python 锁文件及前端 package-lock.json 为依据；Docker 后端当前安装范围依赖，不宣称所有部署完全可重复。
 
-## 可选 Docker Compose
+## 项目文档
 
-Compose 提供隔离的 MySQL、FastAPI、Nginx/Vue 三个服务。数据库端口只绑定 `127.0.0.1:3307`，网页绑定 `127.0.0.1:8082`。容器后端仍连接 `mysql:3306`，Nginx 仍代理 `backend:8000`。独立 MySQL 容器已通过 R2 验收；backend/frontend 的完整 Compose 构建与容器联调仍未验证。R1 当时未启动容器，本次文档归档也不操作 Docker。
+[完整文档导航](docs/README.md)涵盖十一类交付内容，README 只保留产品入口与核心说明。
 
-先配置 `backend/.env` 四个不同密码，并在根目录按顺序执行：
-
-```powershell
-docker compose --env-file backend/.env up -d mysql
-# 等 MySQL 健康后，通过本机映射端口手动初始化。
-$env:MYSQL_PORT = '3307'
-.\.venv-r1\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo --container-accounts
-.\.venv-r1\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
-.\.venv-r1\Scripts\python.exe database\seed\seed_demo.py --confirm-local-demo
-Remove-Item Env:MYSQL_PORT
-docker compose --env-file backend/.env up -d --build backend frontend
-```
-
-容器模式的专用账户需要在隔离容器网络内访问，因此显式使用 `--container-accounts` 创建 `%` Host 账户；原生本机模式默认只创建 `localhost` 账户。容器内管理员不提供给后端；凭证没有写入镜像。不执行 `down -v`，以保留演示数据。
-
-## API
-
-| 方法与地址 | 当前源码行为 |
+| 内容 | 文档 |
 | --- | --- |
-| `GET /api/health` | 不连接数据库，stage: 3；ai_enabled只反映配置齐备，不代表在线验收 |
-| `GET /api/database/status` | 真实状态，未配置/不可用/已连接；不返回凭证 |
-| `GET /api/database/schema` | 读取五张授权表结构；未配置返回 503 |
-| `POST /api/analyze` | 必填UUID request_id、question，可选session_id；执行单次安全查询或返回持久化缓存 |
-| `GET /api/analysis-requests/{request_id}` | 查询原请求或处理中状态；超期标记中断，不启动工作 |
-| `GET /api/history?search=&limit=30` | 按会话标题搜索，时间倒序，最多 100 条 |
-| `GET /api/history/{uuid}` | 返回已保存报告快照，不执行其 SQL |
+| 功能与使用 | [功能范围](docs/requirements.md) · [用户指南](docs/user-guide.md) |
+| 架构与 Agent | [系统架构](docs/architecture.md) · [工作流设计](docs/agent-workflow.md) |
+| 数据与接口 | [数据库/ER](docs/database-design.md) · [API/恢复时序](docs/api.md) |
+| 安全与部署 | [SQL安全](docs/sql-safety.md) · [安装部署](docs/windows-setup.md) · [迁移](docs/stage-2-migration.md) |
+| 测试与证据 | [验收总结](docs/testing-acceptance.md) · [R5真实Agent](docs/acceptance/R5/README.md) · [R6真实前端](docs/acceptance/R6/README.md) |
+| 展示与边界 | [截图来源](docs/assets/screenshots/README.md) · [已知限制](docs/limitations.md) |
 
-错误格式为 `{"error":{"code":"...","message":"..."}}`；参数错误另有 `fields`。不会返回驱动异常原文或请求中的密钥。后端连接检测/结构读取有网络读写超时，**这不等同于后续安全查询的 MySQL 执行超时机制**。
+## 已知限制
 
-## 测试
+- **Top5 跨次排序**：已保存 SQL 最外层缺少显式 ORDER BY，本次结果正确，不保证未来执行的最终顺序稳定。
+- **构建分包**：ECharts 分包约556 kB，保留默认体积警告，尚未在本阶段优化。
+- **静态语义**：复杂 SQL 的业务语义并非全部可证明；R5 两个区块的 SEMANTIC_NOT_VERIFIED 与真实结果核验 PASS 分别记录。
+- **覆盖范围**：单次真实任务不代表全部问题、数据、浏览器或生产场景通过；本项目没有用户认证或企业级生产服务治理。
+- **费用与发布**：模型费用为估算，未核销实际账单；新环境部署、完整 Compose 联调及 GitHub 正式发布没有由本次文档整理补验。
+- **展示验证**：GitHub README、Mermaid 在线渲染及 README 移动端显示尚未验证；现有真实浏览器证据针对产品页面。
 
-```powershell
-# 根目录：离线后端与数据脚本测试
-cd backend
-..\.venv-r1\Scripts\python.exe -m pytest -q
-cd ..
-# 仅生成迁移 SQL，绝不连接数据库
-.\.venv-r1\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head --sql
-cd frontend
-npm run test
-npm run build
-npm run test:e2e
-```
-
-浏览器测试使用机器上已安装的 Microsoft Edge，常规 Playwright 使用 `.venv-r1` 及 `8002 / 5174`；它会启动或复用本机服务并访问 API，需另行确认测试范围与当前服务状态。本次文档归档不执行浏览器测试，也不重复其他已通过检查。`screenshots.spec.ts` 会更新文档截图。若本机没有 Edge，可将 Playwright 的 `channel` 改为自己安装的 Chromium 通道，并准备对应浏览器。
-
-单元/API 测试使用离线测试替身及 SQLite 历史快照验证；早期浏览器证据虽连接本地 FastAPI，但未覆盖真实 MySQL/Qwen 报告。历史基础检查见 [第一阶段报告](docs/stage-1-report.md)、[第二阶段报告](docs/stage-2-report.md)及 [第三阶段报告](docs/stage-3-report.md)。后续真实 Agent 证据见 [R5 归档](docs/acceptance/R5/README.md)，指定真实报告的浏览器、图表及数据源证据见 [R6 归档](docs/acceptance/R6/README.md)。
-
-第二阶段独立浏览器Mock：在frontend执行 npx playwright test -c playwright.stage2.config.ts，使用5174，所有根/api请求拦截为合成数据，不启动后端；测试端口须空闲，不可与目标开发前端同时运行。R1 本轮不执行浏览器测试。
-
-## GitHub 展示
-
-可公开范围包括源码、迁移、脚本、依赖锁文件及已审查的文档/示例截图；排除 `.env`、虚拟环境、运行日志、数据库备份、整个 `database/runtime/`、构建输出与缓存。展示时分别说明 R5 单次真实 Agent 验收与 R6 指定报告的真实浏览器验收范围，不将示例截图描述为真实模型结果。正式产品展示截图留待 R7 统一筛选；本次仅创建前端修复与文档两次本地提交，不创建远程仓库、不 push，不宣称 GitHub 正式发布完成。
-
-
-## V0.3 多区块报告
-
-请求仍复用同一个request_id。规则规划器支持趋势、最多Top5排名、分类占比中的最多两项；
-例如“最近30天销售趋势和Top5商品”。不增加模型规划或摘要调用，每个区块最多一次Qwen。
-所有查询逐条经过原SQL安全层及专用只读执行器。没有自动SQL自修复或无限循环。
-
-新增analysis_sections、is_complete、planned_queries、completed_queries、agent_steps、
-tool_counts和error.stage；原平铺结果映射首个成功区块，旧单结果客户端继续工作。
-部分失败status=partial/is_complete=false，保留成功区块，错误阶段明确且不重试。
-历史JSON保存全部区块，不需要新增迁移；已有本机实例在 R3-B 获独立授权后应用了 0002，新环境仍需单独授权。
-
-Pandas只处理受限查询结果，缺失值不补零、不补造日期。指标及摘要由确定性计算得到；
-模型不生成指标、Python或JavaScript。金额表格保留十进制字符串。
-图表只允许受字段验证的line/bar/pie/donut，过多点、精度不适合、标签重复等退化表格。
-LangGraph不使用外部checkpoint服务，并在执行上下文禁用远程追踪，不变更全局环境。
-
-V0.3 历史验证：新增及受影响后端98例PASS、前端图表9例PASS、浏览器Mock6场景PASS、类型/构建PASS。
-这些历史离线/Mock结果不等于真实MySQL或Qwen验收。测试记录见第三阶段报告；后续 R5.6 的真实验证单独见 R5 归档，不能混为同一批测试。
-第三阶段浏览器命令：npx playwright test -c playwright.stage3.config.ts；仅使用临时Vite及API拦截。
+更完整的边界与后续方向见[限制与优化](docs/limitations.md)。

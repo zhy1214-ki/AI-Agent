@@ -1,56 +1,165 @@
-# Windows 本地运行说明
+# 安装与部署指南：Windows 开发及可选 Compose
 
-## 只看界面
+[文档导航](README.md) · [数据库设计](database-design.md) · [迁移说明](stage-2-migration.md) · [已知限制](limitations.md)
 
-R1 已使用独立的 CPython 3.13.13 x64 创建 `.venv-r1`，68 项锁定依赖安装及 196 项后端离线测试通过。原有 `.venv` 保留，不用于本说明的命令。无需 MySQL 或 API Key，也可以查看示例 UI，见 [R1 报告](environment-isolation-r1.md)。
+以下是未来人工部署步骤，**R7.1 未执行下列安装、部署或服务命令**。已有本机环境的 R1—R6 通过结果不能证明新克隆、全新机器或完整 Compose 部署成功。现有环境不要重建虚拟环境、重复初始化、迁移、填充或重复启动服务。
 
-端口：Vite `127.0.0.1:5174`、FastAPI `127.0.0.1:8002`、Docker 网页配置 `8082`、宿主机访问演示 MySQL 配置 `3307`。Vite `/api` 已代理到 `8002`，strictPort 已启用。R1-D 直连及代理 `/api/health` 均为 200，CORS 正确；Docker 和真实数据库尚未运行验收。
+## 1. 环境要求
 
-现有 Vite 和 FastAPI 已运行，本次提交不重启或重新启动它们。以下仅供未来服务未运行且已取得启动授权时，在两个 PowerShell 窗口分别执行：
+| 组件 | 本项目依据 |
+| --- | --- |
+| Python | 精确锁文件需要 Python 3.12+；独立 CPython 3.13.13 x64 已验收。源码可用 3.11 语法不等于该版本能安装全部锁定依赖 |
+| Node.js | Vite 7 工具链使用兼容版本，如 22.12+；前端 Dockerfile 使用 Node 24 构建 |
+| MySQL | 配置为 MySQL 8.0；已有独立实例历史验收版本为 8.0.46 |
+| Docker / Compose | 仅容器路径需要；已有 Engine/Compose 能力证据不代表完整应用镜像部署成功 |
+| 模型 | 新分析需要 Qwen 兼容服务 Key；查看示例或恢复报告不要求重新调用模型 |
+
+选择不依赖其他项目目录的解释器。保留已有 `.venv-r1`，旧 `.venv` 不作为当前入口。不改全局 PATH 或其他 Python 环境。
+
+## 2. 端口与网络
+
+| 位置 | 地址 | 含义 |
+| --- | --- | --- |
+| 开发网页 | http://127.0.0.1:5174 | Vite strictPort；/api 代理到 8002 |
+| 开发后端 | http://127.0.0.1:8002 | FastAPI；/docs、/redoc、/openapi.json |
+| 宿主机 MySQL | 127.0.0.1:3307 | 本项目独立实例入口，不使用已有 3306 |
+| Compose 网页 | http://127.0.0.1:8082 | 宿主机 8082 → frontend:80 |
+| Compose 内部 API | backend:8000 | Nginx /api 代理，无宿主机 8002 映射 |
+| Compose 内部 MySQL | mysql:3306 | 后端容器入口，不能误填宿主机端口 3307 |
+
+开发 CORS 默认允许 localhost/127.0.0.1 的 5174；Compose 覆盖为 8082。Nginx 仅代理 /api，网页 /docs 不是容器后端文档入口。端口占用应先确认归属，不自动停其他项目或让 Vite 换端口。
+
+## 3. 仅为新环境安装
+
+从项目根目录执行，先替换解释器占位符。现有环境跳过本节，不覆盖已有 `.venv-r1` 或 `.env`。
 
 ```powershell
-# 窗口一
-Set-Location -LiteralPath 'D:\Python AI 数据库智能分析 Agent'
+if (Test-Path -LiteralPath '.venv-r1') { throw 'Environment already exists; inspect before proceeding' }
+& '<独立Python可执行文件路径>' -m venv .venv-r1
+.\.venv-r1\Scripts\python.exe -m pip install -r backend\requirements-dev.lock.txt
+if (-not (Test-Path -LiteralPath 'backend\.env')) { Copy-Item backend\.env.example backend\.env }
+Push-Location frontend
+npm ci
+Pop-Location
+```
+
+requirements-dev.lock.txt 是已验证环境的精确版本快照；requirements.txt 是运行范围，requirements-dev.txt 是开发入口。Docker 后端当前安装 requirements.txt，不使用开发锁，不能宣称所有构建完全可重复。无需激活 PowerShell 脚本，直接调用环境内 python.exe 即可。
+
+## 4. 本地配置
+
+依据 [模板](../backend/.env.example) 和 [Settings](../backend/app/core/config.py)。真实 `.env` 被 Git 忽略。下面全为占位符，必须替换，四个密码互不相同，不直接使用占位字符串。
+
+```dotenv
+MYSQL_HOST=127.0.0.1
+MYSQL_PORT=3307
+APP_DB_NAME=analyst_app
+APP_DB_USER=analyst_app_user
+APP_DB_PASSWORD="<APP_PASSWORD>"
+DEMO_DB_NAME=analyst_demo
+DEMO_DB_USER=analyst_reader
+DEMO_DB_PASSWORD="<READER_PASSWORD>"
+DEMO_SEED_USER=analyst_seed
+DEMO_SEED_PASSWORD="<SEED_PASSWORD>"
+MYSQL_ADMIN_USER=root
+MYSQL_ADMIN_PASSWORD="<ADMIN_PASSWORD>"
+QWEN_MODEL=qwen-plus
+QWEN_API_KEY="<QWEN_API_KEY>"
+QWEN_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
+CORS_ORIGINS=["http://localhost:5174","http://127.0.0.1:5174"]
+```
+
+只看示例可保留模板空凭证；历史需要 app 凭证，真实数据源需要 reader，新分析另需 Qwen Key。管理员和 seed 仅用于独立脚本。系统环境变量优先于 `.env`；Settings 有缓存，修改后须在明确范围内重新启动自己负责的进程才能加载，不能假定凭证热更新。
+
+| 参数 | 默认与范围 |
+| --- | --- |
+| QWEN_TIMEOUT_SECONDS | 25，1—60 秒 |
+| QWEN_MAX_OUTPUT_TOKENS | 1200，128—2048；不是总 Token 或费用硬上限 |
+| QUERY_TIMEOUT_MS | 3000，100—10000 毫秒 |
+| QUERY_MAX_ROWS | 200，1—1000 |
+| QUERY_MAX_RESULT_CHARS | 200000，1000—1000000；Settings 支持，模板未显式列出 |
+| ANALYSIS_LEASE_SECONDS | 180，120—600 秒，绝对租约 |
+
+Compose 的 `--env-file` 用于插值，不会把整个文件自动传进 backend。只有 environment 显式列出的值会覆盖容器设置；输出 Token、结果字符数、租约当前使用容器内默认值，不能假定宿主机 `.env` 改动自动同步这些值。本轮不修改配置。
+
+## 5. 初始化、迁移与模拟数据
+
+仅在新建、已核对且获准写入的专用本机实例执行。确认 127.0.0.1:3307 身份、同名对象归属、账户和备份；未知库/账户或非空业务数据先人工核查。脚本检查 loopback、库名、账号，但不锁死端口 3307；Alembic 不自动检查项目归属标记，不能省略人工目标核对。
+
+原生本机初始化：
+
+```powershell
+.\.venv-r1\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo
+```
+
+独立 Docker MySQL 从宿主机经 3307 初始化，显式允许容器 Host 账号：
+
+```powershell
+.\.venv-r1\Scripts\python.exe database\init\bootstrap.py --confirm-local-demo --container-accounts
+```
+
+两条命令是不同场景的选择，不连续执行。bootstrap 建两库、标记、五张空业务表、缺失账户并 GRANT；不建应用记录表、不重置已有密码，但并非无副作用检查。已有无归属数据库会拒绝接管，不得改标记绕过。
+
+备份验证、revision 和已有对象核对后，使用 app 账户迁移，再确认五表全空才填充：
+
+```powershell
+.\.venv-r1\Scripts\python.exe -m alembic -c backend\alembic.ini current
+.\.venv-r1\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade 0002
+.\.venv-r1\Scripts\python.exe database\seed\seed_demo.py --confirm-local-demo
+```
+
+每步成功后再执行下一步，不是可盲目整段运行的重试脚本。已有实例历史 revision=0002 且已填充，不重复执行。备份和 DDL 异常边界见[迁移说明](stage-2-migration.md)。
+
+seed 用专用账号单事务写五表；任意业务表非空即跳过，不清空、不追加。订单覆盖首次执行本机 date.today() 起算、含当天的 90 天；客户明确为“演示客户”。MySQL CURDATE() 按会话时区，DATETIME 无时区，统计应明确边界。历史参考日期和金额不是未来任意播种日期都应复现的固定常量。
+
+## 6. 本地启动
+
+先现场确认服务状态，历史 PASS 不代表当前进程仍在。只在端口空闲且获准时，从根目录启动：
+
+```powershell
 .\.venv-r1\Scripts\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8002
 ```
 
+另一个终端进入 frontend：
+
 ```powershell
-# 窗口二
-Set-Location -LiteralPath 'D:\Python AI 数据库智能分析 Agent\frontend'
 npm run dev
 ```
 
-访问 <http://127.0.0.1:5174>。四个页面已经在 R1-C 验证可访问，示例报告仍明确标注。R1-D 后端进程将数据库和 Qwen 凭证设为空，健康响应的 `ai_enabled=false` 是预期结果；不要将健康通过视为真实分析验收。
+网页入口 5174。健康接口不连接数据库，ai_enabled 不是在线认证或业务验收结论。退出时只停止自己启动的进程，不操作其他项目或删除数据库资源。
 
-已验证的新环境解释器为 `D:\Python AI 数据库智能分析 Agent\.venv-r1\Scripts\python.exe`，基础解释器为 `D:\python123\yolov5_common_objects\miniconda3\python.exe`。没有安装新的 Python，也没有修改 Miniconda 基础环境或 YOLO 环境。保留该 Miniconda 基础目录；不要把旧 `.venv` 复制到新环境，不要使用当前指向另一项目的 `py -3.12`。新克隆时按 README 选择兼容的独立解释器创建环境；本次提交不安装任何依赖。
+## 7. 可选 Docker Compose
 
-## 配置真实本机演示库
+[Compose](../docker-compose.yml) 声明项目 ai-data-analyst、mysql:8.0、卷 analyst_mysql，默认资源加项目名前缀；浮动 tag 不保证未来摘要与历史实例相同。它不会自动 bootstrap、迁移或填充。
 
-以下为未来独立授权后的数据库步骤，R1 禁止执行初始化、迁移、填充或连接检查。
+同名资源和端口检查通过、取得授权后，由根目录操作：
 
-1. 确认 MySQL 8.0 的目标实例是独立本机测试环境，宿主机入口为 `127.0.0.1:3307`，没有待保护的同名业务库。不得连接已有宿主机 `3306` 实例。
-2. 复制 `backend/.env.example` 为 `backend/.env`，填入管理员和三个专用账户的四个不同密码。包含 `#` 等特殊字符时按 dotenv 语法加引号。
-3. 保持数据库名 `analyst_app`、`analyst_demo`，专用账户名保持默认。本机 `.env` 使用 `MYSQL_HOST=127.0.0.1`、`MYSQL_PORT=3307`；容器后端由 Compose 覆盖为 `MYSQL_HOST=mysql`、`MYSQL_PORT=3306`，不要把宿主机映射端口写进容器连接配置。
-4. 执行根目录 README 的初始化、Alembic 迁移、种子填充三个命令。每个命令成功后再执行下一个。
-5. 使用 Ctrl+C 停止自己启动的 FastAPI，再启动，以读取新配置。进入数据源页面点「重新检测」，关闭示例结构开关后查看真实结构。
+```powershell
+docker compose -f .\docker-compose.yml -p ai-data-analyst --env-file .\backend\.env config --quiet
+docker compose -f .\docker-compose.yml -p ai-data-analyst --env-file .\backend\.env up -d --no-deps mysql
+```
 
-脚本不会重置已有密码。初始化遇到「unowned database」或已有专用账户冲突时，先核对实例与对象来源，不要手动删除库或绕过目标标记。
+等待健康后，从宿主机按第 5 节初始化；不要在 MYSQL_HOST=mysql 的容器配置下调用 loopback 专用脚本。数据库阶段完成后，才在独立授权范围内启动应用：
 
-本项目未在开发过程中连接真实 MySQL，账户权限、迁移在线执行和真实数据读取仍需按阶段报告验证。没有真实数据库配置时，历史 API 返回 503；界面不将它伪装为「数据库中没有记录」。
+```powershell
+docker compose -f .\docker-compose.yml -p ai-data-analyst --env-file .\backend\.env up -d --build backend frontend
+```
 
-## 常见问题
+容器是 Python 3.12、Node 24 构建、Nginx 1.28 服务，网页入口 8082。现有验收覆盖独立 MySQL 和本机应用链路，**完整 backend/frontend 镜像构建与 Compose 联调仍 NOT_VERIFIED**。不执行 down -v 或删卷；导出校验不等于恢复演练。
 
-| 现象 | 检查方式 |
+## 8. 常见问题
+
+| 现象 | 核对方向 |
 | --- | --- |
-| 首页能看，但提示后端不可用 | 后端健康地址为 <http://127.0.0.1:8002/api/health>，代理健康地址为 <http://127.0.0.1:5174/api/health>；分析、数据库等接口不属于 R1 健康验收范围 |
-| 数据源显示待配置 | 检查 `backend/.env` 的 `DEMO_DB_PASSWORD` 是否填写 |
-| 数据源显示无法连接 | 检查 MySQL 服务、主机、端口、只读账户和授权；页面不显示驱动错误或密码 |
-| 历史报告读取失败 | 应用凭证与演示库凭证不同；检查应用库迁移是否完成 |
-| POST /api/analyze 返回配置错误 | 当前第三阶段源码要求独立数据库与模型配置；R1 不执行真实分析 |
-| PowerShell 禁止激活脚本 | 无需改执行策略，直接调用 `.venv-r1\Scripts\python.exe` |
-| 端口 5174 被占用 | Vite 使用 strictPort；已有服务正常时无需重复启动，不要同时运行占用 5174 的阶段浏览器测试 |
-| Python 安装时报临时目录权限错误 | 使用有写入权限的终端安装到项目虚拟环境；Codex 沙箱内某些子进程需要工具审批 |
+| 首页可看，API 不可用 | 检查 8002、Vite /api 或 Nginx backend:8000；示例可显示不证明真实连接 |
+| 待配置 / 无法连接 | 分别核对密码是否存在、目标端口与 reader 授权，不输出凭证或连接字符串 |
+| 历史 503 | app 与 reader 凭证不同；核对应用迁移，不重跑分析代替恢复 |
+| ai_enabled=true 仍失败 | 该标志不测试数据库登录、模型认证、Schema 或业务语义 |
+| 数据源正常但分析拒绝权限 | 执行器另核角色、完整授权与基表，不擅自扩大 GRANT |
+| processing / 请求超时 | GET 原 request_id；过期会 interrupted，不自动新建 ID 重试 |
+| HTTP 200 但 partial/failed | 检查业务状态、error.stage 及成功区块 |
+| 端口已占用 | 先确定归属，不自动停止其他项目、改端口或重复启动 |
+| 种子跳过 / 日期不同 | 非空保护及首次播种日期是预期行为，不清表重填凑参考值 |
+| 迁移异常 | 保留现场，不自动 downgrade、stamp、删表或重跑 |
+| 激活脚本被限制 | 直接调用环境内 python.exe，不改全局执行策略 |
 
-## 结束运行
-
-需要结束自己启动的服务时，在对应终端按 Ctrl+C。R1-D 的后台进程与日志信息保存在本机 `.venv-r1/_r1d`，不纳入 Git。本次提交不停止、重启或迁移现有服务，也不操作 Docker。
+完整限制见[专题](limitations.md)。R7.1 只核对文档命令，不能描述为完成了全新环境部署。
