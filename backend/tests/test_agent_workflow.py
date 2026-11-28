@@ -178,3 +178,46 @@ def test_sdk_recursion_failure_keeps_completed_sections_without_resume(settings,
     assert state["analysis_sections"][0].rows==[{"value":1}]
     assert state["error"].stage=="workflow_limit"
     assert state["error"].code=="AGENT_STEP_LIMIT"
+
+
+def test_rejection_capture_is_not_called_by_default(tools,settings,monkeypatch):
+    monkeypatch.setattr(workflow.qwen,"generate_sql",lambda *a:SQLProposal(answerable=True,sql="SELECT SLEEP(1)",explanation="fixture"))
+    monkeypatch.setattr(workflow,"capture_rejection",lambda *a:pytest.fail("Diagnostics must be opt-in"))
+    state=run(settings,"趋势和Top5商品")
+    assert state["error"].code=="SQL_NOT_ALLOWED" and state["error"].stage=="validate_sql"
+    assert state["tool_counts"]["model_calls"]==1 and state["tool_counts"]["query_calls"]==0
+
+
+def test_enabled_diagnostics_do_not_capture_or_change_valid_queries(tools,settings,monkeypatch):
+    settings.sql_rejection_diagnostics=True
+    monkeypatch.setattr(workflow,"capture_rejection",lambda *a:pytest.fail("Valid SQL must not be captured"))
+    state=run(settings)
+    assert state["status"]=="success" and tools==["schema","model","query"]
+
+
+def test_rejection_capture_receives_request_section_and_original_candidate(tools,settings,schema,monkeypatch):
+    settings.sql_rejection_diagnostics=True
+    sql="SELECT secret_column FROM orders"
+    captured=[]
+    monkeypatch.setattr(workflow.qwen,"generate_sql",lambda *a:SQLProposal(answerable=True,sql=sql,explanation="fixture"))
+    monkeypatch.setattr(workflow,"capture_rejection",lambda *a:captured.append(a))
+    state=run(settings)
+    assert len(captured)==1
+    assert captured[0][1:7]==("offline-request","query-1","时间趋势","validate_sql",sql,schema)
+    assert captured[0][7].diagnostic["rule_code"]=="COLUMN_RESOLUTION_FAILED"
+    assert state["analysis_sections"][0].generated_sql==""
+    assert sql not in state["analysis_sections"][0].model_dump_json()
+
+
+def test_capture_failure_preserves_rejection_and_stops_next_block(tools,settings,monkeypatch,caplog):
+    settings.sql_rejection_diagnostics=True
+    sql="SELECT SLEEP(1)"
+    def unavailable(*a):
+        raise OSError("private-diagnostic-failure "+sql)
+    monkeypatch.setattr(workflow.qwen,"generate_sql",lambda *a:SQLProposal(answerable=True,sql=sql,explanation="fixture"))
+    monkeypatch.setattr(workflow,"capture_rejection",unavailable)
+    state=run(settings,"趋势和Top5商品")
+    assert state["status"]=="failed" and state["error"].code=="SQL_NOT_ALLOWED"
+    assert state["error"].stage=="validate_sql" and state["tool_counts"]["query_calls"]==0
+    assert state["tool_counts"]["model_calls"]==1 and len(state["analysis_sections"])==1
+    assert sql not in caplog.text and "private-diagnostic-failure" not in caplog.text

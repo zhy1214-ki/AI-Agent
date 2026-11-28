@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     query_max_rows: int = Field(default=200, ge=1, le=1000)
     query_max_result_chars: int = Field(default=200000, ge=1000, le=1000000)
     analysis_lease_seconds: int = Field(default=180, ge=120, le=600)
+    sql_rejection_diagnostics: bool = False
 
     def configured(self, role: Literal["app", "demo"]) -> bool:
         return bool(getattr(self, f"{role}_db_password").get_secret_value())

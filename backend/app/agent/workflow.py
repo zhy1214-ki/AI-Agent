@@ -1,4 +1,5 @@
 """A bounded single StateGraph, executed only by a durable AnalysisService owner."""
+import logging
 import re
 from collections.abc import Callable
 from typing import Literal, TypedDict
@@ -14,10 +15,12 @@ from app.schemas.api import AnalysisError, AnalysisSection, ChartSpec, Metric, Q
 from app.services import query, qwen
 from app.services.charts import build_chart
 from app.services.data_analysis import AnalyzedData, analyze_data
-from app.services.sql_safety import validate_sql
+from app.services.sql_safety import SQLRejection, validate_sql
+from app.services.sql_diagnostics import capture_rejection
 
 MAX_QUERIES = 2
 MAX_STEPS = 16
+logger = logging.getLogger("analyst.sql_diagnostics")
 
 
 class AnalysisTask(BaseModel):
@@ -109,7 +112,18 @@ def build_graph(settings: Settings, require_owner: Callable[[str], None]):
         return {"candidate_sql": proposal.sql}
 
     def validate(state):
-        return {"safe_sql": validate_sql(state["candidate_sql"], state["schema_context"], settings.query_max_rows)}
+        try:
+            return {"safe_sql": validate_sql(state["candidate_sql"], state["schema_context"], settings.query_max_rows)}
+        except SQLRejection as exc:
+            if settings.sql_rejection_diagnostics:
+                try:
+                    task = state["analysis_plan"][state["query_index"]]
+                    capture_rejection(settings, state["request_id"], task.id, task.title,
+                                      "validate_sql", state["candidate_sql"], state["schema_context"], exc)
+                except Exception:
+                    # Optional evidence must never replace the original rejection or allow execution.
+                    logger.warning("SQL rejection diagnostics could not be saved.")
+            raise
 
     def execute(state):
         state["tool_counts"]["query_calls"] += 1
